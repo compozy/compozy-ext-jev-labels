@@ -63,13 +63,14 @@
     "veto_question": "offer_only"
   },
   "type": {
-    "version": "type-v3",
+    "version": "type-v4",
     "question": {
       "type": "choice",
       "instructions": {
-        "task": "Which kind of work does this session do now? Judge the goal of the requests, not the last steps of the agent.",
-        "target": "The goal comes from `latest_requests`, or from `first_request` when there are no later requests. `agent_final_reply_tail` shows progress only. When the requests changed to a new goal, the newest goal decides.",
-        "boundaries": "Build and fix work usually ends with a commit, a pull request, CI, a merge or a cleanup. These final steps keep the label of the goal: build or fix, not ops. A review of the session's own work, or fixes for review comments on its own pull request, also keep the label of the goal. Review is for a goal of judging work that another session or person made, or work that is already done. Ops is only for a goal that is itself operations: a release, a merge train, driving other agents' pull requests to merge, setup or configuration. An answer, an analysis, a comparison or a list as the goal is research, also when the topic is code. A plan, a spec or a prototype is spec until the requests ask to implement it. A short follow-up such as 'ok', 'sim', 'pode seguir' or an answer to the agent's questions continues the earlier goal."
+        "task": "Which kind of work is the main goal of this session? Judge the goal of the whole session, not its current phase or the last steps of the agent.",
+        "evidence": "`session_name` is the title of the session. The operator often writes the kind of work in it, such as 'Spec: X' or 'Fix X'. When the title names a kind of work, that kind is the goal. `first_request` usually states the goal. A first request such as 'continue', 'nada ainda?' or a status question continues earlier work, and then the title states the goal. `latest_requests` show if the goal changed. `agent_final_reply_tail` shows progress only.",
+        "phases": "Work moves through phases: plan, build, review, fix, then commit, merge, release, publish or schedule. A later phase of the same work keeps the label of the goal. Publishing, scheduling, releasing, deploying or merging what the session made is not ops: content stays content, and spec or build stays spec or build. A review of the session's own work, or fixes for review comments on its own pull request, keep the label of the goal. The goal changes only when the requests start an unrelated new task.",
+        "boundaries": "Review is for a goal of judging work that another session or person made, or work that is already done. Ops is only for a goal that is itself operations: a release train, driving other agents' pull requests to merge, CI or infrastructure, setup or configuration of machines, accounts or tools. An answer, an analysis, a comparison or a list as the goal is research, also when the topic is code. A plan, a spec or a prototype is spec until the requests ask to implement it, unless the title names spec. A short follow-up such as 'ok', 'sim', 'pode seguir' or an answer to the agent's questions continues the earlier goal."
       },
       "criteria": {
         "build": "Implements or extends a product in code: a feature, a module, an integration, a migration or an app.",
@@ -77,8 +78,8 @@
         "spec": "Plans or designs work before it is built: a spec, a PRD, a plan, an architecture, a design or a prototype.",
         "review": "Reviews or audits existing work: a code or PR review, a QA gate, an audit, or a check of what is missing before release.",
         "research": "Answers a question or explores a topic. The output is an answer, an analysis, a comparison or a list, not a change to a product.",
-        "ops": "Operates systems and processes: releases, merges, CI, deploys, setup, configuration, accounts, machines and automation agents.",
-        "content": "Produces media or marketing content: videos, scripts, thumbnails, posts, captions, ads, decks or copy."
+        "ops": "Operates systems and processes as the goal itself: release trains, CI, infrastructure, setup, configuration, accounts, machines and automation agents.",
+        "content": "Produces media or marketing content: videos, scripts, thumbnails, posts, captions, ads, decks or copy, including their publishing and scheduling."
       }
     },
     "labels": {
@@ -94,6 +95,7 @@
     "switch_min": 0.7,
     "switch_current_max": 0.2,
     "override_min": 0.9,
-    "override_current_max": 0.05
+    "override_current_max": 0.05,
+    "switch_confirm_runs": 2
   }
 }

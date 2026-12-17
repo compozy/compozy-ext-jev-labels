@@ -12,10 +12,13 @@ import (
 
 // LedgerRecord remembers the Type this extension left on a session, to detect human edits.
 type LedgerRecord struct {
-	Seen      bool   `json:"seen"`
-	Type      string `json:"type"`
-	Human     bool   `json:"human,omitempty"`
-	UpdatedAt string `json:"updated_at"`
+	Seen  bool   `json:"seen"`
+	Type  string `json:"type"`
+	Human bool   `json:"human,omitempty"`
+	// Pending is a new Type option that waits for more runs before the switch.
+	Pending     string `json:"pending,omitempty"`
+	PendingRuns int    `json:"pending_runs,omitempty"`
+	UpdatedAt   string `json:"updated_at"`
 }
 
 func ledgerPath() string { return filepath.Join(stateDir(), "ledger.json") }

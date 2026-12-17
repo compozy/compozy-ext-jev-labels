@@ -14,6 +14,7 @@ var errNoFinalReply = errors.New("no final reply")
 
 // SessionView is what the classifiers read about one session.
 type SessionView struct {
+	Name           string
 	FirstRequest   string
 	LatestRequests []string
 	LastToAgent    string
@@ -29,6 +30,7 @@ type OnMeState struct {
 
 // TypeState is the Jev state for the Type question.
 type TypeState struct {
+	SessionName         string   `json:"session_name"`
 	FirstRequest        string   `json:"first_request"`
 	LatestRequests      []string `json:"latest_requests"`
 	RequestsTotal       int      `json:"requests_total"`
@@ -41,6 +43,7 @@ func (v SessionView) OnMe() OnMeState {
 
 func (v SessionView) Type() TypeState {
 	return TypeState{
+		SessionName:         head(v.Name, 200),
 		FirstRequest:        head(v.FirstRequest, 700),
 		LatestRequests:      v.LatestRequests,
 		RequestsTotal:       v.RequestsTotal,
@@ -58,7 +61,13 @@ func LoadSessionView(ctx context.Context, cz *Compozy, sessionID string) (Sessio
 	if err != nil {
 		return SessionView{}, err
 	}
-	return buildSessionView(users, recent)
+	view, err := buildSessionView(users, recent)
+	if err != nil {
+		return view, err
+	}
+	// The name is optional evidence. A lookup failure leaves it empty.
+	view.Name, _ = cz.SessionName(ctx, sessionID)
+	return view, nil
 }
 
 // buildSessionView derives the classifier inputs from user messages and recent events.

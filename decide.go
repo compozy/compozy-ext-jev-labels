@@ -42,6 +42,8 @@ type TypePolicy struct {
 	SwitchCurrentMax   float64 `json:"switch_current_max"`
 	OverrideMin        float64 `json:"override_min"`
 	OverrideCurrentMax float64 `json:"override_current_max"`
+	// SwitchConfirmRuns is how many runs in a row must pick the same new option before a switch.
+	SwitchConfirmRuns int `json:"switch_confirm_runs"`
 }
 
 const (
@@ -138,6 +140,25 @@ func decideType(p TypePolicy, probs map[string]float64, current string, humanSet
 	default:
 		return current, "keep_unsure"
 	}
+}
+
+// confirmSwitch holds a switch until SwitchConfirmRuns runs in a row pick the same option.
+// One phase of the work, such as a release at the end, then does not change the Type.
+func confirmSwitch(p TypePolicy, rec *LedgerRecord, current, target, reason string) (string, string) {
+	if reason != "switch" && reason != "override_human" {
+		rec.Pending, rec.PendingRuns = "", 0
+		return target, reason
+	}
+	if rec.Pending == target {
+		rec.PendingRuns++
+	} else {
+		rec.Pending, rec.PendingRuns = target, 1
+	}
+	if rec.PendingRuns < p.SwitchConfirmRuns {
+		return current, reason + "_pending"
+	}
+	rec.Pending, rec.PendingRuns = "", 0
+	return target, reason
 }
 
 func argmax(probs map[string]float64) string {
@@ -303,6 +324,7 @@ func (c *Classifier) Run(ctx context.Context, sessionID string, apply bool) (Cla
 	var add, remove []string
 	if typeProbs != nil {
 		target, reason := decideType(c.bank.Type.Policy, typeProbs, currentType, rec.Human)
+		target, reason = confirmSwitch(c.bank.Type.Policy, &rec, currentType, target, reason)
 		out.Type = &TypeResult{Probabilities: typeProbs, Best: argmax(typeProbs), Current: currentType,
 			Target: target, Reason: reason, HumanSet: rec.Human}
 		if target != "" && target != currentType {

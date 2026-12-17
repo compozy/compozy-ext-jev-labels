@@ -72,3 +72,28 @@ func TestValidateAnswersRejectsUnknownChoice(t *testing.T) {
 		t.Fatalf("validateAnswers rejected a valid answer: %v", err)
 	}
 }
+
+func TestConfirmSwitch(t *testing.T) {
+	p := TypePolicy{SwitchConfirmRuns: 2}
+	var rec LedgerRecord
+
+	target, reason := confirmSwitch(p, &rec, "spec", "ops", "switch")
+	if target != "spec" || reason != "switch_pending" {
+		t.Fatalf("first run = %s %s, want spec switch_pending", target, reason)
+	}
+	// A keep between two switch runs resets the count.
+	confirmSwitch(p, &rec, "spec", "spec", "keep_unsure")
+	if target, _ = confirmSwitch(p, &rec, "spec", "ops", "switch"); target != "spec" {
+		t.Fatalf("switch after reset = %s, want spec", target)
+	}
+	// A different new option restarts the count.
+	if target, _ = confirmSwitch(p, &rec, "spec", "build", "switch"); target != "spec" {
+		t.Fatalf("other option = %s, want spec", target)
+	}
+	if target, reason = confirmSwitch(p, &rec, "spec", "build", "switch"); target != "build" || reason != "switch" {
+		t.Fatalf("second run = %s %s, want build switch", target, reason)
+	}
+	if rec.Pending != "" || rec.PendingRuns != 0 {
+		t.Fatalf("pending not cleared: %+v", rec)
+	}
+}

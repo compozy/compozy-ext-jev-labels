@@ -23,8 +23,11 @@ The Host API has no label methods, so the extension uses the `compozy` CLI. The 
 | Same option | Keep. |
 | Work changed | Switch when the new option is at least `switch_min` (0.7) and the current one is at most `switch_current_max` (0.2). |
 | A person set the Type | Switch only when the new option is at least `override_min` (0.9) and the current one is at most `override_current_max` (0.05). |
+| Any switch | The same new option must win `switch_confirm_runs` (2) runs in a row. |
 
 The worker keeps a ledger of the Type it left on each session. When the label differs on the next run, a person changed it, and the strict rule applies.
+
+Jev judges the goal of the whole session, not its current phase. The state includes the session title, because a title such as `Spec: X` names the goal. Publishing, scheduling, releasing or merging the output of the session keeps the label of the goal. Thus a script session stays Content when the posts are scheduled, and a spec session stays Spec when the feature ships.
 
 ### On me
 
@@ -77,8 +80,12 @@ The On me bank is the backtested `on-me-v5` bank. Signal = max(blocking question
 | type-v1 | dev | 87 | 0.70 | | |
 | type-v3 | dev | 87 | 0.82 | 0.86 | 0.83 |
 | type-v3 (frozen) | held-out | 109 | 0.77 | 0.86 | 0.79 |
+| type-v4 | dev | 87 | 0.79 | | |
+| type-v4 | held-out | 109 | 0.78 | | |
 
 The raters agree on 78–80% of the sessions. Most disagreements, for raters and for Jev, are Ops versus Build or Fix.
+
+type-v4 adds the session title and the phase rule. In live use, type-v3 changed three sessions to Ops because of their last phase (post scheduling, a release, a production run). type-v4 classifies all three correctly. type-v4 removes the Build → Ops errors. The raters did not see the titles, so most of the new type-v4 differences are `Spec: X` sessions that Jev calls Spec and the raters call Build.
 
 ```sh
 python3 -I eval/run_type.py items.json jev.jsonl

@@ -247,6 +247,31 @@ func (c *Compozy) UpdateLabels(ctx context.Context, sessionID string, cur RootLa
 	return c.run(ctx, nil, args...)
 }
 
+// SessionName returns the title of a live session. It returns "" when the session is not found.
+func (c *Compozy) SessionName(ctx context.Context, sessionID string) (string, error) {
+	cursor := ""
+	for range 20 {
+		args := []string{"session", "list", "--all", "--all-workspaces", "--include-later", "--limit", "100"}
+		if cursor != "" {
+			args = append(args, "--cursor", cursor)
+		}
+		var page listPage
+		if err := c.run(ctx, &page, args...); err != nil {
+			return "", err
+		}
+		for _, s := range page.Sessions {
+			if s.ID == sessionID {
+				return s.Name, nil
+			}
+		}
+		if !page.Page.HasMore || page.Page.NextCursor == "" {
+			return "", nil
+		}
+		cursor = page.Page.NextCursor
+	}
+	return "", nil
+}
+
 // LiveRoot is one non-archived root session.
 type LiveRoot struct {
 	ID   string
