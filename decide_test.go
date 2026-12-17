@@ -1,13 +1,31 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
 
-func TestDecideType(t *testing.T) {
-	bank, err := loadBank()
-	if err != nil {
+// testPolicy is the switch policy the shipped bank uses for every single group.
+var testPolicy = TypePolicy{ApplyMin: 0.6, SwitchMin: 0.7, SwitchCurrentMax: 0.2, OverrideMin: 0.9, OverrideCurrentMax: 0.05, SwitchConfirmRuns: 2}
+
+func TestLoadBank(t *testing.T) {
+	if _, err := loadBank(""); err != nil {
+		t.Fatalf("embedded bank: %v", err)
+	}
+	bad := filepath.Join(t.TempDir(), "bank.json")
+	raw := `{"single":{"type":{"labels":{"spec":"Spec","fix":"Fix"},"question":{"type":"choice","criteria":{"spec":"s"}}}}}`
+	if err := os.WriteFile(bad, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p := bank.Type.Policy
+	if _, err := loadBank(bad); err == nil {
+		t.Fatal("loadBank accepted a bank with a label that has no criterion")
+	}
+}
+
+func TestDecideType(t *testing.T) {
 	tests := []struct {
 		name       string
 		probs      map[string]float64
@@ -16,17 +34,17 @@ func TestDecideType(t *testing.T) {
 		wantTarget string
 		wantReason string
 	}{
-		{"first label when sure", map[string]float64{"build": 0.8, "fix": 0.2}, "", false, "build", "first"},
-		{"no label when unsure", map[string]float64{"build": 0.4, "fix": 0.35, "ops": 0.25}, "", false, "", "low_confidence"},
-		{"keep the same label", map[string]float64{"build": 0.9, "fix": 0.1}, "build", false, "build", "keep"},
-		{"switch when work changed", map[string]float64{"spec": 0.85, "fix": 0.05, "build": 0.1}, "fix", false, "spec", "switch"},
+		{"first label when sure", map[string]float64{"feature": 0.8, "fix": 0.2}, "", false, "feature", "first"},
+		{"no label when unsure", map[string]float64{"feature": 0.4, "fix": 0.35, "setup": 0.25}, "", false, "", "low_confidence"},
+		{"keep the same label", map[string]float64{"feature": 0.9, "fix": 0.1}, "feature", false, "feature", "keep"},
+		{"switch when work changed", map[string]float64{"spec": 0.85, "fix": 0.05, "feature": 0.1}, "fix", false, "spec", "switch"},
 		{"keep when the current label is still likely", map[string]float64{"spec": 0.7, "fix": 0.3}, "fix", false, "fix", "keep_unsure"},
-		{"keep a human label on a normal switch", map[string]float64{"spec": 0.85, "fix": 0.05, "build": 0.1}, "fix", true, "fix", "keep_human"},
-		{"override a human label only when certain", map[string]float64{"spec": 0.97, "fix": 0.01, "build": 0.02}, "fix", true, "spec", "override_human"},
+		{"keep a human label on a normal switch", map[string]float64{"spec": 0.85, "fix": 0.05, "feature": 0.1}, "fix", true, "fix", "keep_human"},
+		{"override a human label only when certain", map[string]float64{"spec": 0.97, "fix": 0.01, "feature": 0.02}, "fix", true, "spec", "override_human"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			target, reason := decideType(p, tt.probs, tt.current, tt.human)
+			target, reason := decideType(testPolicy, tt.probs, tt.current, tt.human)
 			if target != tt.wantTarget || reason != tt.wantReason {
 				t.Fatalf("decideType = (%q, %q), want (%q, %q)", target, reason, tt.wantTarget, tt.wantReason)
 			}
@@ -34,30 +52,78 @@ func TestDecideType(t *testing.T) {
 	}
 }
 
-func TestCombineOnMe(t *testing.T) {
-	bank, err := loadBank()
-	if err != nil {
-		t.Fatal(err)
+func TestDecideNeeds(t *testing.T) {
+	r := NeedsRule{
+		Labels:         map[string]string{"approve": "Approve", "decide": "Decide", "manual": "Manual", "retry": "Retry"},
+		VetoQuestion:   "offer_only",
+		VetoThreshold:  0.7,
+		Threshold:      0.6,
+		BannerPatterns: []string{"YOUR ATTENTION IS REQUIRED"},
+		BannerFallback: true,
 	}
+	r.Focus.Question, r.Focus.Threshold = "focus", 0.5
 	tests := []struct {
 		name      string
 		answers   map[string]float64
 		reply     string
-		wantLabel bool
-		wantScore float64
+		wantKinds []string
+		wantFocus bool
 	}{
-		{"blocking question", map[string]float64{"blocking_question": 0.8, "manual_action": 0.1, "review_requested": 0.1, "offer_only": 0.1}, "Qual opção?", true, 0.8},
-		{"nothing asked", map[string]float64{"blocking_question": 0.1, "manual_action": 0.1, "review_requested": 0.2, "offer_only": 0.9}, "Pronto.", false, 0},
-		{"banner lifts the score", map[string]float64{"blocking_question": 0.1, "manual_action": 0.2, "review_requested": 0.1, "offer_only": 0.1}, "# SUA ATENÇÃO É NECESSÁRIA\nreinicie o daemon", true, 0.9},
-		{"veto beats a banner", map[string]float64{"blocking_question": 0.1, "manual_action": 0.2, "review_requested": 0.1, "offer_only": 0.8}, "YOUR ATTENTION IS REQUIRED", false, 0},
+		{"one blocking kind", map[string]float64{"decide": 0.8, "approve": 0.2, "offer_only": 0.1}, "Qual opção?", []string{"decide"}, false},
+		{"two kinds and a long ask", map[string]float64{"decide": 0.7, "manual": 0.9, "focus": 0.8}, "Rode o setup e escolha.", []string{"decide", "manual"}, true},
+		{"focus needs a kind", map[string]float64{"decide": 0.2, "focus": 0.9}, "Pronto.", []string{}, false},
+		{"an offer is not a block", map[string]float64{"decide": 0.8, "offer_only": 0.9}, "Se quiser, eu faço X.", []string{}, false},
+		{"a banner beats the veto", map[string]float64{"approve": 0.8, "offer_only": 0.9}, "your attention is required", []string{"approve"}, false},
+		{"a banner picks the strongest kind but not retry", map[string]float64{"approve": 0.3, "manual": 0.4, "retry": 0.5}, "YOUR ATTENTION IS REQUIRED", []string{"manual"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := combineOnMe(bank, tt.answers, tt.reply)
-			if got.Label != tt.wantLabel || got.Score != tt.wantScore {
-				t.Fatalf("combineOnMe = label %v score %v, want label %v score %v", got.Label, got.Score, tt.wantLabel, tt.wantScore)
+			got := decideNeeds(r, tt.answers, nil, tt.reply)
+			if !slices.Equal(got.Kinds, tt.wantKinds) || got.Focus != tt.wantFocus {
+				t.Fatalf("decideNeeds = kinds %v focus %v, want kinds %v focus %v", got.Kinds, got.Focus, tt.wantKinds, tt.wantFocus)
 			}
 		})
+	}
+}
+
+func TestDecideNeedsWithKindQuestion(t *testing.T) {
+	r := NeedsRule{
+		Labels:             map[string]string{"approve": "Approve", "decide": "Decide", "manual": "Manual"},
+		KindQuestion:       "kind",
+		SecondaryThreshold: 0.95,
+	}
+	r.Focus.Question, r.Focus.Threshold = "focus", 0.8
+	tests := []struct {
+		name      string
+		answers   map[string]float64
+		kind      map[string]float64
+		wantKinds []string
+		wantFocus bool
+	}{
+		{"none blocks nothing", map[string]float64{"decide": 0.99, "focus": 0.9}, map[string]float64{"none": 0.7, "decide": 0.3}, []string{}, false},
+		{"the main kind wins", map[string]float64{"manual": 0.9}, map[string]float64{"none": 0.1, "decide": 0.6, "manual": 0.3}, []string{"decide"}, false},
+		{"a sure noul adds a second kind", map[string]float64{"manual": 0.97, "focus": 0.85}, map[string]float64{"decide": 0.8, "manual": 0.2}, []string{"decide", "manual"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := decideNeeds(r, tt.answers, tt.kind, "")
+			if !slices.Equal(got.Kinds, tt.wantKinds) || got.Focus != tt.wantFocus {
+				t.Fatalf("decideNeeds = kinds %v focus %v, want kinds %v focus %v", got.Kinds, got.Focus, tt.wantKinds, tt.wantFocus)
+			}
+		})
+	}
+}
+
+func TestTitleOption(t *testing.T) {
+	g := SingleGroup{Labels: map[string]string{"spec": "Spec", "fix": "Fix"}, TitlePrefixes: map[string]string{"spec:": "spec", "fix:": "fix"}}
+	for title, want := range map[string]string{"Spec: Labels": "spec", "  fix: login": "fix", "Specs for later": "", "": ""} {
+		if got := titleOption(g, title); got != want {
+			t.Errorf("titleOption(%q) = %q, want %q", title, got, want)
+		}
+	}
+	got := oneHot(map[string]float64{"spec": 0.2, "fix": 0.8}, "spec")
+	if got["spec"] != 1 || got["fix"] != 0 {
+		t.Errorf("oneHot = %v", got)
 	}
 }
 
@@ -74,26 +140,60 @@ func TestValidateAnswersRejectsUnknownChoice(t *testing.T) {
 }
 
 func TestConfirmSwitch(t *testing.T) {
-	p := TypePolicy{SwitchConfirmRuns: 2}
-	var rec LedgerRecord
+	p := testPolicy
+	var rec GroupRecord
 
-	target, reason := confirmSwitch(p, &rec, "spec", "ops", "switch")
+	target, reason := confirmSwitch(p, &rec, "spec", "setup", "switch")
 	if target != "spec" || reason != "switch_pending" {
 		t.Fatalf("first run = %s %s, want spec switch_pending", target, reason)
 	}
 	// A keep between two switch runs resets the count.
 	confirmSwitch(p, &rec, "spec", "spec", "keep_unsure")
-	if target, _ = confirmSwitch(p, &rec, "spec", "ops", "switch"); target != "spec" {
+	if target, _ = confirmSwitch(p, &rec, "spec", "setup", "switch"); target != "spec" {
 		t.Fatalf("switch after reset = %s, want spec", target)
 	}
 	// A different new option restarts the count.
-	if target, _ = confirmSwitch(p, &rec, "spec", "build", "switch"); target != "spec" {
+	if target, _ = confirmSwitch(p, &rec, "spec", "feature", "switch"); target != "spec" {
 		t.Fatalf("other option = %s, want spec", target)
 	}
-	if target, reason = confirmSwitch(p, &rec, "spec", "build", "switch"); target != "build" || reason != "switch" {
-		t.Fatalf("second run = %s %s, want build switch", target, reason)
+	if target, reason = confirmSwitch(p, &rec, "spec", "feature", "switch"); target != "feature" || reason != "switch" {
+		t.Fatalf("second run = %s %s, want feature switch", target, reason)
 	}
 	if rec.Pending != "" || rec.PendingRuns != 0 {
 		t.Fatalf("pending not cleared: %+v", rec)
+	}
+}
+
+func TestLedgerMigratesTheV01Record(t *testing.T) {
+	old := LedgerRecord{Seen: true, LegacyType: "build", LegacyHuman: true, LegacyPending: "build", LegacyPendingRuns: 1}
+	got := old.migrate()
+	want := GroupRecord{Value: "feature", Human: true, Pending: "feature", PendingRuns: 1}
+	if got.Groups["type"] != want {
+		t.Fatalf("migrated type = %+v, want %+v", got.Groups["type"], want)
+	}
+	if got.LegacyType != "" || got.LegacyHuman || got.LegacyPending != "" || got.LegacyPendingRuns != 0 {
+		t.Fatalf("legacy fields not cleared: %+v", got)
+	}
+	// A v2 record keeps its groups.
+	v2 := LedgerRecord{Seen: true, Groups: map[string]GroupRecord{"type": {Value: "spec"}}}
+	if got := v2.migrate(); got.Groups["type"].Value != "spec" {
+		t.Fatalf("v2 record changed: %+v", got)
+	}
+}
+
+func TestDecideSingleRemovesRetiredLabel(t *testing.T) {
+	var cat Catalog
+	raw := `{"groups":[{"id":"g1","name":"Type","mode":"single"}],"labels":[
+		{"id":"l-spec","name":"Spec","group_id":"g1"},
+		{"id":"l-ops","name":"Ops","group_id":"g1","archived":true}]}`
+	if err := json.Unmarshal([]byte(raw), &cat); err != nil {
+		t.Fatal(err)
+	}
+	g := SingleGroup{Group: "Type", Labels: map[string]string{"spec": "Spec"}, Policy: testPolicy}
+	var p plan
+	c := &Classifier{}
+	r, _ := c.decideSingle(&p, cat, []string{"l-ops"}, g, "type", map[string]float64{"spec": 0.9}, GroupRecord{}, false)
+	if r.Target != "spec" || !slices.Equal(p.add, []string{"l-spec"}) || !slices.Equal(p.remove, []string{"l-ops"}) {
+		t.Fatalf("target %q add %v remove %v, want spec add [l-spec] remove [l-ops]", r.Target, p.add, p.remove)
 	}
 }

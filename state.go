@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -15,6 +16,7 @@ var errNoFinalReply = errors.New("no final reply")
 // SessionView is what the classifiers read about one session.
 type SessionView struct {
 	Name           string
+	Workspace      string
 	FirstRequest   string
 	LatestRequests []string
 	LastToAgent    string
@@ -22,7 +24,7 @@ type SessionView struct {
 	RequestsTotal  int
 }
 
-// OnMeState is the Jev state for the On me bank. It matches the backtested v5 state.
+// OnMeState is the Jev state for the Needs me bank. It holds the last request and the last reply.
 type OnMeState struct {
 	LastMessageToAgent string `json:"last_message_to_agent"`
 	AgentFinalReply    string `json:"agent_final_reply"`
@@ -30,6 +32,7 @@ type OnMeState struct {
 
 // TypeState is the Jev state for the Type question.
 type TypeState struct {
+	Workspace           string   `json:"workspace"`
 	SessionName         string   `json:"session_name"`
 	FirstRequest        string   `json:"first_request"`
 	LatestRequests      []string `json:"latest_requests"`
@@ -43,6 +46,7 @@ func (v SessionView) OnMe() OnMeState {
 
 func (v SessionView) Type() TypeState {
 	return TypeState{
+		Workspace:           v.Workspace,
 		SessionName:         head(v.Name, 200),
 		FirstRequest:        head(v.FirstRequest, 700),
 		LatestRequests:      v.LatestRequests,
@@ -52,7 +56,7 @@ func (v SessionView) Type() TypeState {
 }
 
 // LoadSessionView reads the session through the compozy CLI.
-func LoadSessionView(ctx context.Context, cz *Compozy, sessionID string) (SessionView, error) {
+func LoadSessionView(ctx context.Context, cz *Compozy, sessionID string, hint SessionMeta) (SessionView, error) {
 	users, err := cz.UserMessages(ctx, sessionID)
 	if err != nil {
 		return SessionView{}, err
@@ -65,8 +69,15 @@ func LoadSessionView(ctx context.Context, cz *Compozy, sessionID string) (Sessio
 	if err != nil {
 		return view, err
 	}
-	// The name is optional evidence. A lookup failure leaves it empty.
-	view.Name, _ = cz.SessionName(ctx, sessionID)
+	// The name and the workspace are optional evidence. A lookup failure leaves them empty.
+	meta := hint
+	if meta.Name == "" || meta.Workspace == "" {
+		if found, err := cz.SessionMeta(ctx, sessionID); err == nil {
+			meta.Name = cmp.Or(meta.Name, found.Name)
+			meta.Workspace = cmp.Or(meta.Workspace, found.Workspace)
+		}
+	}
+	view.Name, view.Workspace = meta.Name, meta.Workspace
 	return view, nil
 }
 

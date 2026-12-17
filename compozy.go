@@ -43,6 +43,8 @@ func compozyBin() (string, error) {
 // Compozy runs compozy CLI commands with JSON output.
 type Compozy struct {
 	bin string
+	// profile is passed as --profile when JEV_LABELS_PROFILE is set.
+	profile string
 }
 
 func newCompozy() (*Compozy, error) {
@@ -50,11 +52,11 @@ func newCompozy() (*Compozy, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Compozy{bin: bin}, nil
+	return &Compozy{bin: bin, profile: strings.TrimSpace(os.Getenv("JEV_LABELS_PROFILE"))}, nil
 }
 
 func (c *Compozy) run(ctx context.Context, out any, args ...string) error {
-	args = append(args, "-o", "json")
+	args = append(c.withProfile(args), "-o", "json")
 	cmd := exec.CommandContext(ctx, c.bin, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -75,8 +77,15 @@ func (c *Compozy) run(ctx context.Context, out any, args ...string) error {
 	return nil
 }
 
+func (c *Compozy) withProfile(args []string) []string {
+	if c.profile == "" {
+		return args
+	}
+	return append(args, "--profile", c.profile)
+}
+
 func (c *Compozy) runLines(ctx context.Context, args ...string) ([][]byte, error) {
-	args = append(args, "-o", "jsonl")
+	args = append(c.withProfile(args), "-o", "jsonl")
 	cmd := exec.CommandContext(ctx, c.bin, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -188,14 +197,30 @@ type Catalog struct {
 	} `json:"labels"`
 }
 
-// GroupLabels maps label name to label ID for one group.
-func (cat Catalog) GroupLabels(group string) map[string]string {
-	groupID := ""
+func (cat Catalog) groupID(group string) string {
 	for _, g := range cat.Groups {
 		if strings.EqualFold(g.Name, group) {
-			groupID = g.ID
+			return g.ID
 		}
 	}
+	return ""
+}
+
+// AllGroupLabelIDs lists the IDs of every label of one group, archived labels included.
+func (cat Catalog) AllGroupLabelIDs(group string) []string {
+	groupID := cat.groupID(group)
+	var out []string
+	for _, l := range cat.Labels {
+		if groupID != "" && l.GroupID == groupID {
+			out = append(out, l.ID)
+		}
+	}
+	return out
+}
+
+// GroupLabels maps label name to label ID for one group. It skips archived labels.
+func (cat Catalog) GroupLabels(group string) map[string]string {
+	groupID := cat.groupID(group)
 	out := map[string]string{}
 	if groupID == "" {
 		return out
@@ -247,8 +272,23 @@ func (c *Compozy) UpdateLabels(ctx context.Context, sessionID string, cur RootLa
 	return c.run(ctx, nil, args...)
 }
 
-// SessionName returns the title of a live session. It returns "" when the session is not found.
-func (c *Compozy) SessionName(ctx context.Context, sessionID string) (string, error) {
+// SessionMeta is the title and the workspace name of a session.
+type SessionMeta struct {
+	Name      string
+	Workspace string
+}
+
+// workspaceName returns the last element of a workspace path.
+func workspaceName(path string) string {
+	if path == "" {
+		return ""
+	}
+	return filepath.Base(path)
+}
+
+// SessionMeta returns the title and workspace of a live session. It returns empty values when
+// the session is not found.
+func (c *Compozy) SessionMeta(ctx context.Context, sessionID string) (SessionMeta, error) {
 	cursor := ""
 	for range 20 {
 		args := []string{"session", "list", "--all", "--all-workspaces", "--include-later", "--limit", "100"}
@@ -257,19 +297,19 @@ func (c *Compozy) SessionName(ctx context.Context, sessionID string) (string, er
 		}
 		var page listPage
 		if err := c.run(ctx, &page, args...); err != nil {
-			return "", err
+			return SessionMeta{}, err
 		}
 		for _, s := range page.Sessions {
 			if s.ID == sessionID {
-				return s.Name, nil
+				return SessionMeta{Name: s.Name, Workspace: workspaceName(s.WorkspacePath)}, nil
 			}
 		}
 		if !page.Page.HasMore || page.Page.NextCursor == "" {
-			return "", nil
+			return SessionMeta{}, nil
 		}
 		cursor = page.Page.NextCursor
 	}
-	return "", nil
+	return SessionMeta{}, nil
 }
 
 // LiveRoot is one non-archived root session.
@@ -280,11 +320,12 @@ type LiveRoot struct {
 
 type listPage struct {
 	Sessions []struct {
-		ID          string `json:"id"`
-		Name        string `json:"name"`
-		Type        string `json:"type"`
-		ArchivedAt  string `json:"archived_at"`
-		LabelRootID string `json:"label_root_id"`
+		ID            string `json:"id"`
+		Name          string `json:"name"`
+		Type          string `json:"type"`
+		ArchivedAt    string `json:"archived_at"`
+		LabelRootID   string `json:"label_root_id"`
+		WorkspacePath string `json:"workspace_path"`
 	} `json:"sessions"`
 	Page struct {
 		NextCursor string `json:"next_cursor"`

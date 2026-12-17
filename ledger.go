@@ -10,15 +10,51 @@ import (
 	"time"
 )
 
-// LedgerRecord remembers the Type this extension left on a session, to detect human edits.
+// LedgerRecord remembers what this extension left on a session, to detect human edits.
 type LedgerRecord struct {
-	Seen  bool   `json:"seen"`
-	Type  string `json:"type"`
+	Seen      bool                   `json:"seen"`
+	Groups    map[string]GroupRecord `json:"groups,omitempty"`
+	UpdatedAt string                 `json:"updated_at"`
+
+	// Legacy fields of the v0.1 ledger, which tracked only the Type group.
+	LegacyType        string `json:"type,omitempty"`
+	LegacyHuman       bool   `json:"human,omitempty"`
+	LegacyPending     string `json:"pending,omitempty"`
+	LegacyPendingRuns int    `json:"pending_runs,omitempty"`
+}
+
+// GroupRecord is the state of one label group on one session.
+type GroupRecord struct {
+	// Value is the option this extension left, or "true"/"false" for a flag.
+	Value string `json:"value"`
 	Human bool   `json:"human,omitempty"`
-	// Pending is a new Type option that waits for more runs before the switch.
+	// Pending is a new option that waits for more runs before the switch.
 	Pending     string `json:"pending,omitempty"`
 	PendingRuns int    `json:"pending_runs,omitempty"`
-	UpdatedAt   string `json:"updated_at"`
+}
+
+// legacyTypeOptions maps v0.1 Type options to the v2 options. Build became Feature.
+// Ops is retired, so a session with Ops starts with no Type.
+var legacyTypeOptions = map[string]string{"build": "feature", "ops": ""}
+
+// migrate moves a v0.1 record into Groups["type"].
+func (r LedgerRecord) migrate() LedgerRecord {
+	if r.Groups == nil {
+		r.Groups = map[string]GroupRecord{}
+	}
+	if _, ok := r.Groups["type"]; !ok && (r.LegacyType != "" || r.Seen) {
+		value := r.LegacyType
+		if v, ok := legacyTypeOptions[value]; ok {
+			value = v
+		}
+		pending := r.LegacyPending
+		if v, ok := legacyTypeOptions[pending]; ok {
+			pending = v
+		}
+		r.Groups["type"] = GroupRecord{Value: value, Human: r.LegacyHuman, Pending: pending, PendingRuns: r.LegacyPendingRuns}
+	}
+	r.LegacyType, r.LegacyHuman, r.LegacyPending, r.LegacyPendingRuns = "", false, "", 0
+	return r
 }
 
 func ledgerPath() string { return filepath.Join(stateDir(), "ledger.json") }
@@ -57,6 +93,9 @@ func readLedger() map[string]LedgerRecord {
 		return out
 	}
 	_ = json.Unmarshal(raw, &out)
+	for id, rec := range out {
+		out[id] = rec.migrate()
+	}
 	return out
 }
 

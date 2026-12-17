@@ -1,10 +1,11 @@
 // Command jev-labels is a CompozyOS extension. After each agent turn it asks Jev
-// which Type label fits the session and whether the next step waits on the operator
-// (the "On me" Status label), then updates the root session labels.
+// for the Type, Business and Money of the session, the Agent-run flag, and what the
+// last reply waits for from the operator (Needs me and Focus). Then it updates the
+// labels of the root session. When the operator starts a turn, it clears Needs me.
 //
 // One binary runs in three modes:
 //   - extension: the daemon sends JSON-RPC lines on stdin; it serves tools.
-//   - hook: the daemon sends one turn.end payload on stdin; it starts a detached worker.
+//   - hook: the daemon sends one turn.start or turn.end payload on stdin; it starts a detached worker.
 //   - cli: `jev-labels state|classify <session-id> [--apply]` for diagnosis and backfill.
 package main
 
@@ -60,6 +61,9 @@ func main() {
 
 // hookPayload holds the turn.end fields this extension reads.
 type hookPayload struct {
+	Event           string `json:"event"`
+	ProfileID       string `json:"profile_id"`
+	SessionName     string `json:"session_name"`
 	SessionID       string `json:"session_id"`
 	ParentSessionID string `json:"parent_session_id"`
 	SessionType     string `json:"session_type"`
@@ -113,14 +117,15 @@ func startWorker(payload []byte) error {
 	return cmd.Process.Release()
 }
 
-// runWorker classifies the session of one turn.end payload. Errors go to the decision log.
+// runWorker handles one hook payload. turn.start clears the Needs me labels, because Pedro
+// answered. turn.end classifies the session. Errors go to the decision log.
 func runWorker(raw string) int {
 	var p hookPayload
 	if err := json.Unmarshal([]byte(raw), &p); err != nil || p.SessionID == "" {
 		return 0
 	}
 	cfg, err := loadConfig()
-	row := map[string]any{"source": "hook", "session_id": p.SessionID, "turn_id": p.TurnID, "workspace": p.Workspace}
+	row := map[string]any{"source": "hook", "event": p.Event, "session_id": p.SessionID, "turn_id": p.TurnID, "workspace": p.Workspace}
 	if err != nil {
 		row["status"], row["error"] = "error", err.Error()
 		logDecision(row)
@@ -138,13 +143,22 @@ func runWorker(raw string) int {
 		logDecision(row)
 		return 0
 	}
-	res, err := cls.Run(ctx, p.SessionID, cfg.Mode == "active")
+	if cls.cz.profile == "" {
+		cls.cz.profile = p.ProfileID
+	}
+	cls.hint = SessionMeta{Name: p.SessionName, Workspace: workspaceName(p.Workspace)}
+	var res Classification
+	if p.Event == "turn.start" {
+		res, err = cls.ClearNeeds(ctx, p.SessionID, cfg.Mode == "active")
+	} else {
+		res, err = cls.Run(ctx, p.SessionID, cfg.Mode == "active")
+	}
 	logResult(row, cls.bank, res, err)
 	return 0
 }
 
 func logResult(row map[string]any, bank Bank, res Classification, err error) {
-	row["bank"] = bank.Type.Version + "+" + bank.OnMe.Version
+	row["bank"] = bank.Version()
 	row["status"] = "ok"
 	if err != nil {
 		row["status"], row["error"] = "error", errString(err)
@@ -178,7 +192,7 @@ func runCLI(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		view, err := LoadSessionView(ctx, cz, rest[0])
+		view, err := LoadSessionView(ctx, cz, rest[0], SessionMeta{})
 		if err != nil && err != errNoFinalReply {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -266,15 +280,15 @@ func runExtension(input io.Reader) error {
 	ext := compozysdk.NewExtension(compozysdk.ExtensionDefinition{
 		Name:        extensionName,
 		Version:     version,
-		Description: "Jev sets the Type and On me labels of a session after each agent turn.",
+		Description: "Jev sets the Type, Business, Money, Needs me and Flags labels of a session after each agent turn.",
 		Subprocess: compozysdk.DescribeSubprocess{
 			Command: "./bin",
 			Env:     map[string]string{compozyBinEnv: "{{compozy_executable}}"},
 		},
-		SupportedHookEvents: []compozysdk.DescribeHookEvent{{Event: "turn.end"}},
+		SupportedHookEvents: []compozysdk.DescribeHookEvent{{Event: "turn.start"}, {Event: "turn.end"}},
 	}, compozysdk.WithStdio(input, os.Stdout))
 	if err := compozysdk.Tool[classifyInput](ext, "classify", compozysdk.ToolOptions{
-		Description: "Ask Jev for the Type and On me labels of one root session. With apply true, write the label changes.",
+		Description: "Ask Jev for the labels of one root session. With apply true, write the label changes.",
 		Risk:        compozysdk.RiskMutating,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"id"},

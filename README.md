@@ -1,41 +1,61 @@
 # jev-labels
 
-A CompozyOS extension. After each agent turn, Jev (TypeSafe, through OpenRouter) reads the session and sets two labels on the root session:
+A CompozyOS extension. Jev (TypeSafe, through OpenRouter) reads each root session after an agent turn and sets labels in five groups:
 
-- **Type** (single): Build, Fix, Spec, Review, Research, Ops or Content. Jev sets the first Type and changes it when the work of the session changes.
-- **Status → On me**: the next step waits on the operator. Jev adds the label when the last reply needs the operator and removes it when it does not.
+| Group | Mode | Labels | Question |
+|---|---|---|---|
+| Type | single | Spec, Design, Feature, Fix, Polish, Ship, Setup, Review, Research, Strategy, Content, Marketing, Admin | What kind of work is the goal of the session? |
+| Business | single | Proto, Courses, Audience, Reload, Compozy, Worqio, AdvOS, Clients, Workbench, Personal | Which business is the work for? |
+| Money | single | Direct, Indirect, None | Does the work bring money now, later, or not at all? |
+| Needs me | multiple | Approve, Decide, Feedback, Manual, Provide, Test, Retry | What does the last reply wait for from the operator? |
+| Flags | multiple | Agent-run, Focus | Does an agent drive the session? Does the ask need more than 5 minutes of thought? |
+
+The bank in `bank.json` holds the questions, the label names and the thresholds. The business list fits one operator. Change it for another operator. Keep client names and revenue facts in a private bank and set `bank_file` (see Setup). The worker checks the bank when it loads it and stops on a label with no question option.
 
 ## How it works
 
-1. The extension declares a `turn.end` hook. CompozyOS runs it as a sync hook.
+1. The extension declares two hooks: `turn.start` and `turn.end`. CompozyOS runs them as sync hooks.
 2. The hook skips non-user sessions. It starts a detached worker and exits at once, so the turn does not wait.
-3. The worker skips a session that shares the labels of its root. A fork owns its labels, so the worker classifies it.
-4. The worker reads the session with `compozy session events`. It sends two Jev calls in parallel: one Type choice and the On me question bank.
-5. The worker writes the label changes with one compare-and-set `compozy session labels update`.
+3. The worker skips a session that shares the labels of its root. Child, subagent and swarm sessions get no labels and cost no Jev calls.
+4. On `turn.start`, the worker removes the Needs me labels and Focus, because the operator answered the agent.
+5. On `turn.end`, the worker reads the session with `compozy session events`. It sends two Jev calls in parallel:
+   - The work call reads the title, the workspace and the requests. It answers Type, Business, Money and Agent-run.
+   - The reply call reads the last reply of the agent. It answers Needs me and Focus.
+6. The worker writes all label changes with one compare-and-set `compozy session labels update`.
 
-The Host API has no label methods, so the extension uses the `compozy` CLI. The manifest passes the daemon executable as `JEV_LABELS_COMPOZY`.
+The Host API has no label methods, so the extension uses the `compozy` CLI. The manifest passes the daemon executable as `JEV_LABELS_COMPOZY`. Set `JEV_LABELS_PROFILE` to run the CLI in a profile other than the profile of the hook payload.
 
-### Type changes
+### Single groups
+
+Type, Business and Money use the same rules:
 
 | Case | Rule |
 |---|---|
-| No Type yet | Set the best option when its probability is at least `apply_min` (0.6). |
+| No label yet | Set the best option when its probability is at least `apply_min` (0.6). |
 | Same option | Keep. |
 | Work changed | Switch when the new option is at least `switch_min` (0.7) and the current one is at most `switch_current_max` (0.2). |
-| A person set the Type | Switch only when the new option is at least `override_min` (0.9) and the current one is at most `override_current_max` (0.05). |
+| A person set the label | Switch only when the new option is at least `override_min` (0.9) and the current one is at most `override_current_max` (0.05). |
 | Any switch | The same new option must win `switch_confirm_runs` (2) runs in a row. |
 
-The worker keeps a ledger of the Type it left on each session. When the label differs on the next run, a person changed it, and the strict rule applies.
+The worker keeps a ledger of the labels it left on each session. When a label differs on the next run, a person changed it, and the strict rule applies. When the worker sets an option, it removes every other label of the group, also an archived one.
 
-Jev judges the goal of the whole session, not its current phase. The state includes the session title, because a title such as `Spec: X` names the goal. Publishing, scheduling, releasing or merging the output of the session keeps the label of the goal. Thus a script session stays Content when the posts are scheduled, and a spec session stays Spec when the feature ships.
+Jev judges the goal of the whole session, not its current phase. Publishing, releasing or merging the output of the session keeps the label of the goal. A title prefix sets the Type in code, with no Jev answer: `Spec:` gives Spec, `Fix:` gives Fix, `Design:` gives Design and `Research:` gives Research.
 
-### On me
+### Needs me
 
-The On me bank is the backtested `on-me-v5` bank. Signal = max(blocking question, manual action, review requested). An attention banner counts 0.9. The `offer_only` veto sets the score to 0. The label goes on at 0.6.
+1. The choice question `kind` picks the main thing that the reply waits for. The option `none` means that nothing blocks the work.
+2. A noul question per kind adds a second kind when its answer is at least `secondary_threshold` (0.95).
+3. Focus goes on when a kind is set and the `focus` answer is at least 0.8.
+
+An optional offer such as "Se quiser, eu..." gets no label. Housekeeping such as archiving the session gets no label.
+
+### Flags
+
+The worker decides Agent-run once per session, at threshold 0.8. Later runs do not change it, so the operator can remove it.
 
 ## Setup
 
-1. Create the label groups in the profile: `Type` (single) with the seven labels, and `Status` (single) with `On me`.
+1. Create the label groups in the profile with the names and modes in the table above.
 2. Write `~/.config/compozy-jev-labels/config.json`:
 
    ```json
@@ -49,7 +69,9 @@ The On me bank is the backtested `on-me-v5` bank. Signal = max(blocking question
    | `mode` | `active` | `active` writes labels. `shadow` only logs. `off` does nothing. |
    | `env_file` | none | Dotenv file with `OPENROUTER_API_KEY`. |
    | `model` | `typesafe/jev-1.14` | Jev model slug on OpenRouter. |
-   | `disable_type`, `disable_on_me` | `false` | Turn one classifier off. |
+   | `bank_file` | embedded `bank.json` | Private bank with the same format. It replaces the embedded bank. |
+   | `disable_type` | `false` | Turn the work call off. |
+   | `disable_on_me` | `false` | Turn the reply call off. |
 
 3. Build and install:
 
@@ -61,36 +83,43 @@ The On me bank is the backtested `on-me-v5` bank. Signal = max(blocking question
 ## Operate
 
 - Decisions: `~/.local/state/compozy-jev-labels/decisions.jsonl` (one line per run).
-- Ledger: `~/.local/state/compozy-jev-labels/ledger.json`.
+- Ledger: `~/.local/state/compozy-jev-labels/ledger.json`. The worker reads a v0.1 ledger and moves its Type record to the v2 format. Build becomes Feature. Ops is retired.
 - Tools: `ext__jev_labels__classify` (`id`, `apply`) and `ext__jev_labels__backfill` (`apply`).
 - CLI on the built binary:
 
   ```sh
   ./bin state <session-id>             # the Jev state of a session
-  ./bin classify <session-id> [--apply] # one decision; dry run by default
+  ./bin classify <session-id> [--apply] # one decision. Dry run by default.
   ./bin backfill [--apply]             # every non-archived label root
   ```
 
 ## Evaluation
 
-`eval/` holds the Type backtest scripts. Gold = sessions where two independent raters agree.
+The gold set has 330 real sessions from two machines. Two independent raters labeled each session with the same written rules. The score counts only the sessions where the two raters agree. A hash of the session ID splits the sessions into dev (153) and held-out (177). The bank was tuned on dev only, then frozen. The held-out split ran once. The scores are for the private bank of the operator. The embedded bank has the same questions without the client names and the revenue facts.
 
-| Bank | Split | Gold items | Accuracy | Precision at p ≥ 0.6 | Coverage at p ≥ 0.6 |
-|---|---|---|---|---|---|
-| type-v1 | dev | 87 | 0.70 | | |
-| type-v3 | dev | 87 | 0.82 | 0.86 | 0.83 |
-| type-v3 (frozen) | held-out | 109 | 0.77 | 0.86 | 0.79 |
-| type-v4 | dev | 87 | 0.79 | | |
-| type-v4 | held-out | 109 | 0.78 | | |
+| Field | Raters agree (held-out) | Dev | Held-out |
+|---|---|---|---|
+| Business | 95% | 0.92 | 0.91 |
+| Money | 94% | 0.91 | 0.87 |
+| Type | 86% | 0.84 | 0.80 |
+| Needs me, exact set | 78% | 0.87 | 0.85 |
 
-The raters agree on 78–80% of the sessions. Most disagreements, for raters and for Jev, are Ops versus Build or Fix.
+Held-out detail:
 
-type-v4 adds the session title and the phase rule. In live use, type-v3 changed three sessions to Ops because of their last phase (post scheduling, a release, a production run). type-v4 classifies all three correctly. type-v4 removes the Build → Ops errors. The raters did not see the titles, so most of the new type-v4 differences are `Spec: X` sessions that Jev calls Spec and the raters call Build.
+- Needs me, any kind: precision 0.86, recall 0.91. The first draft bank had recall 0.78 and an exact set of 0.78.
+- Agent-run: precision 1.00, recall 0.55.
+- Focus: precision 0.75, recall 1.00.
+- Test and Feedback have few gold examples (3 to 5 each). Their scores are not stable.
+
+One run costs about US$0.00025 (two Jev calls).
 
 ```sh
-python3 -I eval/run_type.py items.json jev.jsonl
-python3 -I eval/score_type.py items.json rater-a.jsonl rater-b.jsonl jev.jsonl heldout
+python3 -I eval/run_v2.py items.json bank.json jev.jsonl
+GOLD_DIR=gold BANK=bank.json NEEDS_MODE=choice NEEDS_SEC=0.95 AR_T=0.8 FOCUS_T=0.8 \
+  python3 -I eval/score_v2.py jev.jsonl heldout
 ```
+
+`eval/run_type.py` and `eval/score_type.py` score the v0.1 Type bank format.
 
 ## Tests
 
