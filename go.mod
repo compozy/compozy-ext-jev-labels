@@ -1,4 +1,4 @@
-module github.com/pedronauck/compozy-ext-jev-labels
+module github.com/compozy/compozy-ext-jev-labels
 
 go 1.26.4
 
