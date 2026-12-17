@@ -21,7 +21,7 @@ type Config struct {
 	// BankFile is a private bank that replaces the embedded bank.json.
 	// Use it for business names, clients and revenue facts that must stay private.
 	BankFile string `json:"bank_file"`
-	// DisableType turns the work call off. DisableOnMe turns the Needs me call off.
+	// DisableType turns the work call off. DisableOnMe turns the Status call off.
 	DisableType bool `json:"disable_type"`
 	DisableOnMe bool `json:"disable_on_me"`
 }

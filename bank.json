@@ -156,8 +156,8 @@
   }
  },
  "needs": {
-  "version": "needs-v4",
-  "group": "Needs me",
+  "version": "needs-v5b",
+  "group": "Status",
   "labels": {
    "approve": "Approve",
    "decide": "Decide",
@@ -293,6 +293,18 @@
      "test": "Pedro must run or open the result and tell the agent if it works.",
      "retry": "The agent stopped on an error, a limit or an interruption and needs a new prompt."
     }
+   },
+   "rest": {
+    "type": "choice",
+    "instructions": {
+     "task": "Is the work that Pedro asked for in this session complete, or is it still open?",
+     "target": "Compare the latest reply of the agent with what Pedro asked for. Judge the main work of the session, not only the last small request.",
+     "boundaries": "Choose done when the main result is merged, deployed, published, sent, answered, written or verified, even when the agent offers optional extra work ('Se quiser, eu...', 'Quer que eu...?'). Choose idle when the main work is still open: the agent waits for CI, a monitor, another session, a subagent or a scheduled run; the work stopped halfway; the agent says what it will do next but has not done it; or a conversation or exploration has no closed result yet. A review that gives its verdict is done, also when the verdict asks for changes. An answer or an explanation to a question that Pedro asked is done."
+    },
+    "criteria": {
+     "done": "The main work is complete. Nothing is left to do except optional extras.",
+     "idle": "The main work is still open, but nothing waits on Pedro now."
+    }
    }
   },
   "veto_question": "offer_only",
@@ -312,6 +324,11 @@
    "threshold": 0.8
   },
   "kind_question": "kind",
-  "secondary_threshold": 0
+  "secondary_threshold": 0,
+  "rest_question": "rest",
+  "rest": {
+   "done": "Done",
+   "idle": "Idle"
+  }
  }
 }

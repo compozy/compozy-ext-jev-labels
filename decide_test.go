@@ -78,7 +78,7 @@ func TestDecideNeeds(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := decideNeeds(r, tt.answers, nil, tt.reply)
+			got := decideNeeds(r, tt.answers, nil, nil, tt.reply)
 			if !slices.Equal(got.Kinds, tt.wantKinds) || got.Focus != tt.wantFocus {
 				t.Fatalf("decideNeeds = kinds %v focus %v, want kinds %v focus %v", got.Kinds, got.Focus, tt.wantKinds, tt.wantFocus)
 			}
@@ -91,24 +91,30 @@ func TestDecideNeedsWithKindQuestion(t *testing.T) {
 		Labels:             map[string]string{"approve": "Approve", "decide": "Decide", "manual": "Manual"},
 		KindQuestion:       "kind",
 		SecondaryThreshold: 0.95,
+		RestQuestion:       "rest",
+		Rest:               map[string]string{"done": "Done", "idle": "Idle"},
 	}
 	r.Focus.Question, r.Focus.Threshold = "focus", 0.8
+	idle := map[string]float64{"done": 0.3, "idle": 0.7}
 	tests := []struct {
 		name      string
 		answers   map[string]float64
 		kind      map[string]float64
+		rest      map[string]float64
 		wantKinds []string
+		wantRest  string
 		wantFocus bool
 	}{
-		{"none blocks nothing", map[string]float64{"decide": 0.99, "focus": 0.9}, map[string]float64{"none": 0.7, "decide": 0.3}, []string{}, false},
-		{"the main kind wins", map[string]float64{"manual": 0.9}, map[string]float64{"none": 0.1, "decide": 0.6, "manual": 0.3}, []string{"decide"}, false},
-		{"a sure noul adds a second kind", map[string]float64{"manual": 0.97, "focus": 0.85}, map[string]float64{"decide": 0.8, "manual": 0.2}, []string{"decide", "manual"}, true},
+		{"none takes the rest state", map[string]float64{"decide": 0.99, "focus": 0.9}, map[string]float64{"none": 0.7, "decide": 0.3}, idle, []string{}, "idle", false},
+		{"the main kind wins", map[string]float64{"manual": 0.9}, map[string]float64{"none": 0.1, "decide": 0.6, "manual": 0.3}, idle, []string{"decide"}, "", false},
+		{"a sure noul adds a second kind", map[string]float64{"manual": 0.97, "focus": 0.85}, map[string]float64{"decide": 0.8, "manual": 0.2}, idle, []string{"decide", "manual"}, "", true},
+		{"no rest answer leaves no rest state", nil, map[string]float64{"none": 0.9}, nil, []string{}, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := decideNeeds(r, tt.answers, tt.kind, "")
-			if !slices.Equal(got.Kinds, tt.wantKinds) || got.Focus != tt.wantFocus {
-				t.Fatalf("decideNeeds = kinds %v focus %v, want kinds %v focus %v", got.Kinds, got.Focus, tt.wantKinds, tt.wantFocus)
+			got := decideNeeds(r, tt.answers, tt.kind, tt.rest, "")
+			if !slices.Equal(got.Kinds, tt.wantKinds) || got.Rest != tt.wantRest || got.Focus != tt.wantFocus {
+				t.Fatalf("decideNeeds = kinds %v rest %q focus %v, want kinds %v rest %q focus %v", got.Kinds, got.Rest, got.Focus, tt.wantKinds, tt.wantRest, tt.wantFocus)
 			}
 		})
 	}

@@ -24,7 +24,7 @@ type SessionView struct {
 	RequestsTotal  int
 }
 
-// OnMeState is the Jev state for the Needs me bank. It holds the last request and the last reply.
+// OnMeState is the Jev state for the Status bank. It holds the last request and the last reply.
 type OnMeState struct {
 	LastMessageToAgent string `json:"last_message_to_agent"`
 	AgentFinalReply    string `json:"agent_final_reply"`

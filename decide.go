@@ -49,12 +49,18 @@ type FlagRule struct {
 	Threshold float64  `json:"threshold"`
 }
 
-// NeedsRule decides what the last agent reply waits for from Pedro.
+// NeedsRule decides the Status of a session: what the last agent reply waits for from
+// Pedro, or a rest state when nothing waits on him.
 type NeedsRule struct {
 	Version   string              `json:"version"`
 	Group     string              `json:"group"`
 	Labels    map[string]string   `json:"labels"`
 	Questions map[string]Question `json:"questions"`
+	// RestQuestion is a choice question with one option per Rest label, such as done
+	// and idle. Its best option becomes the status when no kind waits on Pedro.
+	// Empty leaves the group without a label in that case.
+	RestQuestion string            `json:"rest_question,omitempty"`
+	Rest         map[string]string `json:"rest,omitempty"`
 	// KindQuestion is a choice question with the option "none" and one option per kind.
 	// When it is set, its best option is the main kind and the noul questions only add
 	// secondary kinds at SecondaryThreshold or more. Zero turns secondary kinds off.
@@ -144,6 +150,20 @@ func (b Bank) validate() error {
 			}
 		}
 	}
+	if n.RestQuestion != "" || len(n.Rest) > 0 {
+		q, ok := n.Questions[n.RestQuestion]
+		if !ok || q.Type != "choice" || len(q.Criteria) != len(n.Rest) {
+			errs = append(errs, fmt.Errorf("needs: rest question %q must be a choice with one option per rest label", n.RestQuestion))
+		}
+		for _, opt := range sortedKeys(n.Rest) {
+			if _, ok := q.Criteria[opt]; !ok {
+				errs = append(errs, fmt.Errorf("needs: rest question has no option %q", opt))
+			}
+			if _, ok := n.Labels[opt]; ok {
+				errs = append(errs, fmt.Errorf("needs: %q is both a kind and a rest option", opt))
+			}
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -174,12 +194,14 @@ type NeedsResult struct {
 	Banner  bool               `json:"banner"`
 	Veto    bool               `json:"veto"`
 	Kinds   []string           `json:"kinds"`
+	Rest    string             `json:"rest,omitempty"`
 	Focus   bool               `json:"focus"`
 }
 
-// decideNeeds turns the needs answers into the kinds that block on Pedro.
-// answers holds the noul answers. kindProbs holds the probabilities of KindQuestion.
-func decideNeeds(r NeedsRule, answers, kindProbs map[string]float64, finalReply string) NeedsResult {
+// decideNeeds turns the needs answers into the kinds that block on Pedro. When no kind
+// blocks, it takes the best rest option. answers holds the noul answers. kindProbs and
+// restProbs hold the probabilities of KindQuestion and RestQuestion.
+func decideNeeds(r NeedsRule, answers, kindProbs, restProbs map[string]float64, finalReply string) NeedsResult {
 	low := strings.ToLower(finalReply)
 	banner := false
 	for _, p := range r.BannerPatterns {
@@ -194,6 +216,11 @@ func decideNeeds(r NeedsRule, answers, kindProbs map[string]float64, finalReply 
 		res.Veto, res.Kinds = noulKinds(r, answers, banner)
 	}
 	res.Focus = len(res.Kinds) > 0 && answers[r.Focus.Question] >= r.Focus.Threshold
+	if len(res.Kinds) == 0 && len(r.Rest) > 0 {
+		if best := argmax(restProbs); r.Rest[best] != "" {
+			res.Rest = best
+		}
+	}
 	return res
 }
 
@@ -437,7 +464,8 @@ func (c *Classifier) Judge(ctx context.Context, view SessionView) Judgement {
 					answers[id] = *a.Noul
 				}
 			}
-			r := decideNeeds(c.bank.Needs, answers, d.Answers[c.bank.Needs.KindQuestion].Probabilities, view.FinalReply)
+			n := c.bank.Needs
+			r := decideNeeds(n, answers, d.Answers[n.KindQuestion].Probabilities, d.Answers[n.RestQuestion].Probabilities, view.FinalReply)
 			mu.Lock()
 			defer mu.Unlock()
 			if d.Cost != nil {
@@ -554,7 +582,7 @@ func (c *Classifier) Run(ctx context.Context, sessionID string, apply bool) (Cla
 		rec.Groups[key] = GroupRecord{Value: fmt.Sprint(want)}
 	}
 	if j.Needs != nil {
-		c.planNeeds(&p, cat, cur.LabelIDs, j.Needs.Kinds, j.Needs.Focus)
+		c.planNeeds(&p, cat, cur.LabelIDs, j.Needs.Kinds, j.Needs.Rest, j.Needs.Focus)
 	}
 	out.Changes, out.Errors = p.changes, append(out.Errors, p.errors...)
 
@@ -633,8 +661,8 @@ func (c *Classifier) decideSingle(p *plan, cat Catalog, cur []string, g SingleGr
 	return r, gr
 }
 
-// planNeeds makes the Needs me labels match kinds and sets Focus.
-func (c *Classifier) planNeeds(p *plan, cat Catalog, cur []string, kinds []string, focus bool) {
+// planNeeds makes the Status labels match kinds or the rest option, and sets Focus.
+func (c *Classifier) planNeeds(p *plan, cat Catalog, cur []string, kinds []string, rest string, focus bool) {
 	r := c.bank.Needs
 	ids := cat.GroupLabels(r.Group)
 	for _, kind := range sortedKeys(r.Labels) {
@@ -645,6 +673,14 @@ func (c *Classifier) planNeeds(p *plan, cat Catalog, cur []string, kinds []strin
 		}
 		p.toggle(cur, id, slices.Contains(kinds, kind), "needs_"+kind)
 	}
+	for _, opt := range sortedKeys(r.Rest) {
+		id, ok := ids[r.Rest[opt]]
+		if !ok {
+			p.errors = append(p.errors, "needs: label "+r.Rest[opt]+" is missing from the "+r.Group+" group")
+			continue
+		}
+		p.toggle(cur, id, opt == rest, "status_"+opt)
+	}
 	if r.Focus.Label != "" {
 		if id, ok := cat.GroupLabels(r.Focus.Group)[r.Focus.Label]; ok {
 			p.toggle(cur, id, focus, "focus")
@@ -654,7 +690,7 @@ func (c *Classifier) planNeeds(p *plan, cat Catalog, cur []string, kinds []strin
 	}
 }
 
-// ClearNeeds removes the Needs me and Focus labels. It runs when Pedro starts a new turn,
+// ClearNeeds removes the Status and Focus labels. It runs when Pedro starts a new turn,
 // because his message answers what the session waited for.
 func (c *Classifier) ClearNeeds(ctx context.Context, sessionID string, apply bool) (Classification, error) {
 	out := Classification{SessionID: sessionID, Action: "unchanged"}
@@ -671,7 +707,7 @@ func (c *Classifier) ClearNeeds(ctx context.Context, sessionID string, apply boo
 		return out, err
 	}
 	var p plan
-	c.planNeeds(&p, cat, cur.LabelIDs, nil, false)
+	c.planNeeds(&p, cat, cur.LabelIDs, nil, "", false)
 	out.Changes = p.changes
 	if len(p.remove) == 0 {
 		return out, nil

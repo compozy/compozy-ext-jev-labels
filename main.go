@@ -1,7 +1,7 @@
 // Command jev-labels is a CompozyOS extension. After each agent turn it asks Jev
 // for the Type, Business and Money of the session, the Agent-run flag, and what the
-// last reply waits for from the operator (Needs me and Focus). Then it updates the
-// labels of the root session. When the operator starts a turn, it clears Needs me.
+// last reply waits for from the operator (Status and Focus). Then it updates the
+// labels of the root session. When the operator starts a turn, it clears Status.
 //
 // One binary runs in three modes:
 //   - extension: the daemon sends JSON-RPC lines on stdin; it serves tools.
@@ -29,7 +29,7 @@ import (
 
 const (
 	extensionName  = "jev-labels"
-	version        = "0.2.0"
+	version        = "0.3.0"
 	workerDeadline = 60 * time.Second
 )
 
@@ -117,7 +117,7 @@ func startWorker(payload []byte) error {
 	return cmd.Process.Release()
 }
 
-// runWorker handles one hook payload. turn.start clears the Needs me labels, because Pedro
+// runWorker handles one hook payload. turn.start clears the Status labels, because Pedro
 // answered. turn.end classifies the session. Errors go to the decision log.
 func runWorker(raw string) int {
 	var p hookPayload
@@ -280,7 +280,7 @@ func runExtension(input io.Reader) error {
 	ext := compozysdk.NewExtension(compozysdk.ExtensionDefinition{
 		Name:        extensionName,
 		Version:     version,
-		Description: "Jev sets the Type, Business, Money, Needs me and Flags labels of a session after each agent turn.",
+		Description: "Jev sets the Type, Business, Money, Status and Flags labels of a session after each agent turn.",
 		Subprocess: compozysdk.DescribeSubprocess{
 			Command: "./bin",
 			Env:     map[string]string{compozyBinEnv: "{{compozy_executable}}"},

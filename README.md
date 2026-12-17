@@ -7,7 +7,7 @@ A CompozyOS extension. Jev (TypeSafe, through OpenRouter) reads each root sessio
 | Type | single | Spec, Design, Feature, Fix, Polish, Ship, Setup, Review, Research, Strategy, Content, Marketing, Admin | What kind of work is the goal of the session? |
 | Business | single | Proto, Courses, Audience, Reload, Compozy, Worqio, AdvOS, Clients, Workbench, Personal | Which business is the work for? |
 | Money | single | Direct, Indirect, None | Does the work bring money now, later, or not at all? |
-| Needs me | single | Approve, Decide, Feedback, Manual, Provide, Test, Retry | What does the last reply wait for first from the operator? |
+| Status | single | Approve, Decide, Feedback, Manual, Provide, Test, Retry, Done, Idle | What does the last reply wait for first from the operator? When nothing waits, is the work done? |
 | Flags | multiple | Agent-run, Focus | Does an agent drive the session? Does the ask need more than 5 minutes of thought? |
 
 The bank in `bank.json` holds the questions, the label names and the thresholds. The business list fits one operator. Change it for another operator. Keep client names and revenue facts in a private bank and set `bank_file` (see Setup). The worker checks the bank when it loads it and stops on a label with no question option.
@@ -17,10 +17,10 @@ The bank in `bank.json` holds the questions, the label names and the thresholds.
 1. The extension declares two hooks: `turn.start` and `turn.end`. CompozyOS runs them as sync hooks.
 2. The hook skips non-user sessions. It starts a detached worker and exits at once, so the turn does not wait.
 3. The worker skips a session that shares the labels of its root. Child, subagent and swarm sessions get no labels and cost no Jev calls.
-4. On `turn.start`, the worker removes the Needs me labels and Focus, because the operator answered the agent.
+4. On `turn.start`, the worker removes the Status labels and Focus, because the operator answered the agent.
 5. On `turn.end`, the worker reads the session with `compozy session events`. It sends two Jev calls in parallel:
    - The work call reads the title, the workspace and the requests. It answers Type, Business, Money and Agent-run.
-   - The reply call reads the last reply of the agent. It answers Needs me and Focus.
+   - The reply call reads the last reply of the agent. It answers Status and Focus.
 6. The worker writes all label changes with one compare-and-set `compozy session labels update`.
 
 The Host API has no label methods, so the extension uses the `compozy` CLI. The manifest passes the daemon executable as `JEV_LABELS_COMPOZY`. Set `JEV_LABELS_PROFILE` to run the CLI in a profile other than the profile of the hook payload.
@@ -41,13 +41,16 @@ The worker keeps a ledger of the labels it left on each session. When a label di
 
 Jev judges the goal of the whole session, not its current phase. Publishing, releasing or merging the output of the session keeps the label of the goal. A title prefix sets the Type in code, with no Jev answer: `Spec:` gives Spec, `Fix:` gives Fix, `Design:` gives Design and `Research:` gives Research.
 
-### Needs me
+### Status
 
 1. The choice question `kind` picks the main thing that the reply waits for. The option `none` means that nothing blocks the work.
-2. The group is single, so the Compozy UI can group sessions by it. `secondary_threshold` is 0, so no second kind is added. A value above 0 adds a kind whose noul answer reaches it, but only in a multiple group.
-3. Focus goes on when a kind is set and the `focus` answer is at least 0.8.
+2. When `kind` gives `none`, the choice question `rest` (set by `rest_question` and `rest`) picks Done or Idle:
+   - Done: the main work is complete. Optional offers for more work do not change this.
+   - Idle: the main work is still open, but nothing waits on the operator. For example, the agent waits for CI or another session, or the work stopped halfway.
+3. The group is single, so the Compozy UI can group sessions by it. `secondary_threshold` is 0, so no second kind is added. A value above 0 adds a kind whose noul answer reaches it, but only in a multiple group.
+4. Focus goes on when a kind is set and the `focus` answer is at least 0.8. Done and Idle never get Focus.
 
-An optional offer such as "Se quiser, eu..." gets no label. Housekeeping such as archiving the session gets no label.
+A session that is in a turn has no Status label. The worker sets it when the turn ends.
 
 ### Flags
 
@@ -102,13 +105,15 @@ The gold set has 330 real sessions from two machines. Two independent raters lab
 | Business | 95% | 0.92 | 0.91 |
 | Money | 94% | 0.91 | 0.87 |
 | Type | 86% | 0.84 | 0.80 |
-| Needs me, exact set | 78% | 0.87 | 0.85 |
+| Status kind, exact set | 78% | 0.87 | 0.85 |
+| Status Done or Idle | 95% | 0.93 | 0.91 |
 
 Held-out detail:
 
-- Needs me, any kind: precision 0.86, recall 0.91. The first draft bank had recall 0.78 and an exact set of 0.78.
+- Status, any kind: precision 0.86, recall 0.91. The first draft bank had recall 0.78 and an exact set of 0.78.
 - Agent-run: precision 1.00, recall 0.55.
 - Focus: precision 0.75, recall 1.00.
+- Done or Idle: a second gold set of 175 sessions where both raters found no kind (dev 75, held-out 100). Idle precision 0.88, recall 0.78. Done precision 0.92, recall 0.96.
 - Test and Feedback have few gold examples (3 to 5 each). Their scores are not stable.
 
 One run costs about US$0.00025 (two Jev calls).
@@ -119,7 +124,7 @@ GOLD_DIR=gold BANK=bank.json NEEDS_MODE=choice NEEDS_SEC=0.95 AR_T=0.8 FOCUS_T=0
   python3 -I eval/score_v2.py jev.jsonl heldout
 ```
 
-`eval/run_type.py` and `eval/score_type.py` score the v0.1 Type bank format.
+`eval/run_rest.py` and `eval/score_rest.py` run and score the `rest` question alone. `eval/run_type.py` and `eval/score_type.py` score the v0.1 Type bank format.
 
 ## Tests
 
