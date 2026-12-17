@@ -44,7 +44,7 @@
     "admin": "Admin"
    },
    "policy": {
-    "apply_min": 0.6,
+    "apply_min": 0,
     "switch_min": 0.7,
     "switch_current_max": 0.2,
     "override_min": 0.9,
@@ -95,7 +95,7 @@
     "personal": "Personal"
    },
    "policy": {
-    "apply_min": 0.6,
+    "apply_min": 0,
     "switch_min": 0.7,
     "switch_current_max": 0.2,
     "override_min": 0.9,
@@ -126,7 +126,7 @@
     "none": "None"
    },
    "policy": {
-    "apply_min": 0.6,
+    "apply_min": 0,
     "switch_min": 0.7,
     "switch_current_max": 0.2,
     "override_min": 0.9,

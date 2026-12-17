@@ -31,7 +31,7 @@ Type, Business and Money use the same rules:
 
 | Case | Rule |
 |---|---|
-| No label yet | Set the best option when its probability is at least `apply_min` (0.6). |
+| No label yet | Set the best option when its probability is at least `apply_min` (0, so every session gets a label). |
 | Same option | Keep. |
 | Work changed | Switch when the new option is at least `switch_min` (0.7) and the current one is at most `switch_current_max` (0.2). |
 | A person set the label | Switch only when the new option is at least `override_min` (0.9) and the current one is at most `override_current_max` (0.05). |

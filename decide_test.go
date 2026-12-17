@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// testPolicy is the switch policy the shipped bank uses for every single group.
+// testPolicy holds sample thresholds. apply_min is above 0 to cover the low-confidence case.
 var testPolicy = TypePolicy{ApplyMin: 0.6, SwitchMin: 0.7, SwitchCurrentMax: 0.2, OverrideMin: 0.9, OverrideCurrentMax: 0.05, SwitchConfirmRuns: 2}
 
 func TestLoadBank(t *testing.T) {

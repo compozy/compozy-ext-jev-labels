@@ -55,3 +55,17 @@ func TestHumanRequestsFallsBackToAllMessages(t *testing.T) {
 		t.Fatalf("humanRequests = %q, want the session message when no human message exists", got)
 	}
 }
+
+func TestWorkspaceName(t *testing.T) {
+	for path, want := range map[string]string{
+		"/Users/p/Dev/worqio/platform":   "worqio/platform",
+		"/Users/p/Dev/protohq/platform":  "protohq/platform",
+		"/Users/p/Dev/worqio-platform":   "worqio-platform",
+		"/Users/p/Dev/courses/reloaddev": "reloaddev",
+		"":                               "",
+	} {
+		if got := workspaceName(path); got != want {
+			t.Errorf("workspaceName(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

@@ -278,12 +278,23 @@ type SessionMeta struct {
 	Workspace string
 }
 
-// workspaceName returns the last element of a workspace path.
+// genericNames are folder names that many projects share, such as "platform" or "app".
+var genericNames = map[string]bool{"platform": true, "app": true, "apps": true, "web": true, "api": true, "server": true,
+	"client": true, "frontend": true, "backend": true, "site": true, "repo": true, "monorepo": true, "main": true, "core": true}
+
+// workspaceName returns the last element of a workspace path. When that element is a
+// generic name, as in ~/Dev/worqio/platform, it returns "worqio/platform", because the
+// last element alone is the same for many projects.
 func workspaceName(path string) string {
-	if path == "" {
+	path = filepath.Clean(path)
+	if path == "." || path == "/" {
 		return ""
 	}
-	return filepath.Base(path)
+	base := filepath.Base(path)
+	if parent := filepath.Base(filepath.Dir(path)); genericNames[strings.ToLower(base)] && parent != "/" && parent != "." {
+		return parent + "/" + base
+	}
+	return base
 }
 
 // SessionMeta returns the title and workspace of a live session. It returns empty values when
