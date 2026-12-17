@@ -297,6 +297,19 @@ func workspaceName(path string) string {
 	return base
 }
 
+// workspaceRoot returns the root directory of a workspace, or "" when the lookup fails.
+func (c *Compozy) workspaceRoot(ctx context.Context, workspaceID string) string {
+	var info struct {
+		Workspace struct {
+			RootDir string `json:"root_dir"`
+		} `json:"workspace"`
+	}
+	if err := c.run(ctx, &info, "workspace", "info", workspaceID); err != nil {
+		return ""
+	}
+	return info.Workspace.RootDir
+}
+
 // SessionMeta returns the title and workspace of a live session. It returns empty values when
 // the session is not found.
 func (c *Compozy) SessionMeta(ctx context.Context, sessionID string) (SessionMeta, error) {
@@ -312,7 +325,12 @@ func (c *Compozy) SessionMeta(ctx context.Context, sessionID string) (SessionMet
 		}
 		for _, s := range page.Sessions {
 			if s.ID == sessionID {
-				return SessionMeta{Name: s.Name, Workspace: workspaceName(s.WorkspacePath)}, nil
+				path := s.WorkspacePath
+				if path == "" && s.WorkspaceID != "" {
+					// Rows of another profile can have no workspace_path.
+					path = c.workspaceRoot(ctx, s.WorkspaceID)
+				}
+				return SessionMeta{Name: s.Name, Workspace: workspaceName(path)}, nil
 			}
 		}
 		if !page.Page.HasMore || page.Page.NextCursor == "" {
@@ -337,6 +355,7 @@ type listPage struct {
 		ArchivedAt    string `json:"archived_at"`
 		LabelRootID   string `json:"label_root_id"`
 		WorkspacePath string `json:"workspace_path"`
+		WorkspaceID   string `json:"workspace_id"`
 	} `json:"sessions"`
 	Page struct {
 		NextCursor string `json:"next_cursor"`
