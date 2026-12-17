@@ -661,24 +661,38 @@ func (c *Classifier) decideSingle(p *plan, cat Catalog, cur []string, g SingleGr
 }
 
 // planNeeds makes the Status labels match kinds or the rest option, and sets Focus.
+// Several kinds and rest options can share one label, such as Needs me. Every other
+// label of the group is removed, so a retired label does not stay on the session.
 func (c *Classifier) planNeeds(p *plan, cat Catalog, cur []string, kinds []string, rest string, focus bool) {
 	r := c.bank.Needs
 	ids := cat.GroupLabels(r.Group)
-	for _, kind := range sortedKeys(r.Labels) {
-		id, ok := ids[r.Labels[kind]]
-		if !ok {
-			p.errors = append(p.errors, "needs: label "+r.Labels[kind]+" is missing from the "+r.Group+" group")
-			continue
-		}
-		p.toggle(cur, id, slices.Contains(kinds, kind), "needs_"+kind)
+	want := map[string]bool{}
+	for _, kind := range kinds {
+		want[r.Labels[kind]] = true
 	}
-	for _, opt := range sortedKeys(r.Rest) {
-		id, ok := ids[r.Rest[opt]]
+	if rest != "" {
+		want[r.Rest[rest]] = true
+	}
+	names := map[string]bool{}
+	for _, m := range []map[string]string{r.Labels, r.Rest} {
+		for _, name := range m {
+			names[name] = true
+		}
+	}
+	known := map[string]bool{}
+	for _, name := range sortedKeys(names) {
+		id, ok := ids[name]
 		if !ok {
-			p.errors = append(p.errors, "needs: label "+r.Rest[opt]+" is missing from the "+r.Group+" group")
+			p.errors = append(p.errors, "needs: label "+name+" is missing from the "+r.Group+" group")
 			continue
 		}
-		p.toggle(cur, id, opt == rest, "status_"+opt)
+		known[id] = true
+		p.toggle(cur, id, want[name], "status_"+strings.ToLower(strings.ReplaceAll(name, " ", "_")))
+	}
+	for _, id := range cat.AllGroupLabelIDs(r.Group) {
+		if !known[id] {
+			p.toggle(cur, id, false, "status_retired")
+		}
 	}
 	if r.Focus.Label != "" {
 		if id, ok := cat.GroupLabels(r.Focus.Group)[r.Focus.Label]; ok {

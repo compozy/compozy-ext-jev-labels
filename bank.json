@@ -156,16 +156,16 @@
   }
  },
  "needs": {
-  "version": "needs-v6b",
+  "version": "needs-v7",
   "group": "Status",
   "labels": {
-   "approve": "Approve",
-   "decide": "Decide",
-   "feedback": "Feedback",
-   "manual": "Manual",
-   "provide": "Provide",
-   "test": "Test",
-   "retry": "Retry"
+   "approve": "Needs me",
+   "decide": "Needs me",
+   "feedback": "Needs me",
+   "manual": "Needs me",
+   "provide": "Needs me",
+   "test": "Needs me",
+   "retry": "Stuck"
   },
   "questions": {
    "offer_only": {
@@ -330,7 +330,7 @@
   "rest": {
    "done": "Done",
    "waiting": "Waiting",
-   "idle": "Idle"
+   "idle": "Stuck"
   }
  }
 }

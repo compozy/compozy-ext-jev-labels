@@ -203,3 +203,40 @@ func TestDecideSingleRemovesRetiredLabel(t *testing.T) {
 		t.Fatalf("target %q add %v remove %v, want spec add [l-spec] remove [l-ops]", r.Target, p.add, p.remove)
 	}
 }
+
+func TestPlanNeedsMapsKindsToSharedLabels(t *testing.T) {
+	var cat Catalog
+	raw := `{"groups":[{"id":"g1","name":"Status","mode":"single"}],"labels":[
+		{"id":"l-needs","name":"Needs me","group_id":"g1"},
+		{"id":"l-stuck","name":"Stuck","group_id":"g1"},
+		{"id":"l-done","name":"Done","group_id":"g1"},
+		{"id":"l-decide","name":"Decide","group_id":"g1"}]}`
+	if err := json.Unmarshal([]byte(raw), &cat); err != nil {
+		t.Fatal(err)
+	}
+	c := &Classifier{bank: Bank{Needs: NeedsRule{
+		Group:  "Status",
+		Labels: map[string]string{"approve": "Needs me", "decide": "Needs me", "retry": "Stuck"},
+		Rest:   map[string]string{"done": "Done", "idle": "Stuck"},
+	}}}
+	tests := []struct {
+		name        string
+		cur         []string
+		kinds       []string
+		rest        string
+		add, remove []string
+	}{
+		{"two kinds give one label and drop a retired one", []string{"l-decide"}, []string{"approve", "decide"}, "", []string{"l-needs"}, []string{"l-decide"}},
+		{"a rest option shares the label of a kind", []string{"l-done"}, nil, "idle", []string{"l-stuck"}, []string{"l-done"}},
+		{"no change when the label is already set", []string{"l-stuck"}, []string{"retry"}, "", nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var p plan
+			c.planNeeds(&p, cat, tt.cur, tt.kinds, tt.rest, false)
+			if !slices.Equal(p.add, tt.add) || !slices.Equal(p.remove, tt.remove) {
+				t.Fatalf("add %v remove %v, want add %v remove %v", p.add, p.remove, tt.add, tt.remove)
+			}
+		})
+	}
+}

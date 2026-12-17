@@ -7,7 +7,7 @@ A CompozyOS extension. Jev (TypeSafe, through OpenRouter) reads each root sessio
 | Type | single | Spec, Design, Feature, Fix, Polish, Ship, Setup, Review, Research, Strategy, Content, Marketing, Admin | What kind of work is the goal of the session? |
 | Business | single | Proto, Courses, Audience, Reload, Compozy, Worqio, AdvOS, Clients, Workbench, Personal | Which business is the work for? |
 | Money | single | Direct, Indirect, None | Does the work bring money now, later, or not at all? |
-| Status | single | Approve, Decide, Feedback, Manual, Provide, Test, Retry, Done, Waiting, Idle | What does the last reply wait for first from the operator? When nothing waits, is the work done, watched or stopped? |
+| Status | single | Needs me, Stuck, Waiting, Done | What must the operator do with the session now? |
 | Flags | multiple | Agent-run, Focus | Does an agent drive the session? Does the ask need more than 5 minutes of thought? |
 
 The bank in `bank.json` holds the questions, the label names and the thresholds. The business list fits one operator. Change it for another operator. Keep client names and revenue facts in a private bank and set `bank_file` (see Setup). The worker checks the bank when it loads it and stops on a label with no question option.
@@ -43,17 +43,28 @@ Jev judges the goal of the whole session, not its current phase. Publishing, rel
 
 ### Status
 
+Each label names one action of the operator:
+
+| Label | Action |
+|---|---|
+| Needs me | Open the session and answer. The reply waits for a yes, a choice, an opinion, an input, a test or a step by hand. |
+| Stuck | Send "continue" or give a direction. The turn broke, or the work stopped open with nothing that brings it back. |
+| Waiting | Do nothing. The agent watches a running step or waits for another agent, and comes back alone. |
+| Done | Check and archive. The main work is complete. |
+
+The Jev questions keep the fine kinds, because they score better. The bank maps them to the four labels: every kind except `retry` maps to Needs me, `retry` and the rest option `idle` map to Stuck. When the worker sets a label, it removes every other label of the group, also a retired one.
+
 1. The choice question `kind` picks the main thing that the reply waits for. The option `none` means that nothing blocks the work.
 2. When `kind` gives `none`, the choice question `rest` (set by `rest_question` and `rest`) picks one of three states:
    - Done: the main work is complete and the agent watches nothing more. Optional offers for more work do not change this. A deploy that runs on its own after a merge, with no watch, is done.
    - Waiting: the main work is open, and the agent watches a running step with a monitor, timer or script, or waits for a reply from another agent. It comes back without the operator.
-   - Idle: the main work is open, and nothing runs that brings it back. The operator must nudge the session.
+   - Idle (label Stuck): the main work is open, and nothing runs that brings it back. The operator must nudge the session.
 3. The group is single, so the Compozy UI can group sessions by it. `secondary_threshold` is 0, so no second kind is added. A value above 0 adds a kind whose noul answer reaches it, but only in a multiple group.
 4. Focus goes on when a kind is set and the `focus` answer is at least 0.8. Done and Idle never get Focus.
 
 A session that is in a turn has no Status label. The worker sets it when the turn ends.
 
-A turn that ends with no final reply gets Retry with no Jev call, because the turn stopped on an error, a stop or an interruption. The worker skips this rule when the session runs or has queued input, and when the session has no request, as an always-on agent that only posts reports.
+A turn that ends with no final reply gets Stuck (kind `retry`) with no Jev call, because the turn stopped on an error, a stop or an interruption. The worker skips this rule when the session runs or has queued input, and when the session has no request, as an always-on agent that only posts reports.
 
 ### Flags
 
@@ -108,7 +119,7 @@ The gold set has 330 real sessions from two machines. Two independent raters lab
 | Business | 95% | 0.92 | 0.91 |
 | Money | 94% | 0.91 | 0.87 |
 | Type | 86% | 0.84 | 0.80 |
-| Status kind, exact set | 78% | 0.87 | 0.85 |
+| Needs me or not | 78% | - | P 0.86, R 0.91 |
 | Status Done, Waiting or Idle | 90% | 0.95 | 0.89 |
 
 Held-out detail:
