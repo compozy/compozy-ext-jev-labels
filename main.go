@@ -3,14 +3,17 @@
 // (the "On me" Status label), then updates the root session labels.
 //
 // One binary runs in three modes:
-//   - extension: the daemon starts it with COMPOZY_EXTENSION_PROFILE_ID set; it serves tools.
-//   - hook: the daemon runs it for turn.end with the event payload on stdin.
+//   - extension: the daemon sends JSON-RPC lines on stdin; it serves tools.
+//   - hook: the daemon sends one turn.end payload on stdin; it starts a detached worker.
 //   - cli: `jev-labels state|classify <session-id> [--apply]` for diagnosis and backfill.
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -34,10 +37,22 @@ func main() {
 	if len(args) > 1 && !slices.Contains(args, "__describe") {
 		os.Exit(runCLI(args[1:]))
 	}
-	if !slices.Contains(args, "__describe") && os.Getenv("COMPOZY_EXTENSION_PROFILE_ID") == "" {
-		os.Exit(runHook(os.Stdin))
+	input := io.Reader(os.Stdin)
+	if !slices.Contains(args, "__describe") {
+		// The daemon starts the extension and the hook with the same command. The extension
+		// receives JSON-RPC lines. The hook receives one turn.end payload without "jsonrpc".
+		reader := bufio.NewReader(os.Stdin)
+		first, err := reader.ReadBytes('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			os.Exit(0)
+		}
+		replay := io.MultiReader(bytes.NewReader(first), reader)
+		if !isJSONRPC(first) {
+			os.Exit(runHook(replay))
+		}
+		input = replay
 	}
-	if err := runExtension(); err != nil {
+	if err := runExtension(input); err != nil {
 		fmt.Fprintf(os.Stderr, "run extension: %v\n", err)
 		os.Exit(1)
 	}
@@ -246,7 +261,7 @@ type backfillInput struct {
 	Apply bool `json:"apply"`
 }
 
-func runExtension() error {
+func runExtension(input io.Reader) error {
 	ext := compozysdk.NewExtension(compozysdk.ExtensionDefinition{
 		Name:        extensionName,
 		Version:     version,
@@ -256,7 +271,7 @@ func runExtension() error {
 			Env:     map[string]string{compozyBinEnv: "{{compozy_executable}}"},
 		},
 		SupportedHookEvents: []compozysdk.DescribeHookEvent{{Event: "turn.end"}},
-	})
+	}, compozysdk.WithStdio(input, os.Stdout))
 	if err := compozysdk.Tool[classifyInput](ext, "classify", compozysdk.ToolOptions{
 		Description: "Ask Jev for the Type and On me labels of one root session. With apply true, write the label changes.",
 		Risk:        compozysdk.RiskMutating,
@@ -321,4 +336,14 @@ func handleBackfill(ctx context.Context, req compozysdk.ToolRequest[backfillInpu
 		return compozysdk.ToolResult{}, err
 	}
 	return compozysdk.StructuredResult(sum)
+}
+
+// isJSONRPC reports whether a stdin line is a JSON-RPC message from the daemon.
+func isJSONRPC(line []byte) bool {
+	var msg map[string]json.RawMessage
+	if err := json.Unmarshal(bytes.TrimSpace(line), &msg); err != nil {
+		return false
+	}
+	_, ok := msg["jsonrpc"]
+	return ok
 }
