@@ -222,9 +222,15 @@ type RootLabels struct {
 	LabelIDs        []string `json:"label_ids"`
 }
 
+// errNotLabelRoot means the session shares the labels of its root session.
+var errNotLabelRoot = errors.New("session is not a label root")
+
 func (c *Compozy) Labels(ctx context.Context, sessionID string) (RootLabels, error) {
 	var out RootLabels
 	err := c.run(ctx, &out, "session", "labels", "get", sessionID)
+	if err != nil && strings.Contains(err.Error(), "session_label_root_required") {
+		return out, errNotLabelRoot
+	}
 	return out, err
 }
 
@@ -266,7 +272,8 @@ func (c *Compozy) LiveRoots(ctx context.Context) ([]LiveRoot, error) {
 	var roots []LiveRoot
 	cursor := ""
 	for range 100 {
-		args := []string{"session", "list", "--all", "--all-workspaces", "--include-later", "--limit", "100"}
+		// label_root_id is only present with --include-labels.
+		args := []string{"session", "list", "--all", "--all-workspaces", "--include-later", "--include-labels", "--limit", "100"}
 		if cursor != "" {
 			args = append(args, "--cursor", cursor)
 		}

@@ -8,9 +8,10 @@ A CompozyOS extension. After each agent turn, Jev (TypeSafe, through OpenRouter)
 ## How it works
 
 1. The extension declares a `turn.end` hook. CompozyOS runs it as a sync hook.
-2. The hook skips child sessions and non-user sessions. It starts a detached worker and exits at once, so the turn does not wait.
-3. The worker reads the session with `compozy session events`. It sends two Jev calls in parallel: one Type choice and the On me question bank.
-4. The worker writes the label changes with one compare-and-set `compozy session labels update`.
+2. The hook skips non-user sessions. It starts a detached worker and exits at once, so the turn does not wait.
+3. The worker skips a session that shares the labels of its root. A fork owns its labels, so the worker classifies it.
+4. The worker reads the session with `compozy session events`. It sends two Jev calls in parallel: one Type choice and the On me question bank.
+5. The worker writes the label changes with one compare-and-set `compozy session labels update`.
 
 The Host API has no label methods, so the extension uses the `compozy` CLI. The manifest passes the daemon executable as `JEV_LABELS_COMPOZY`.
 
@@ -64,7 +65,7 @@ The On me bank is the backtested `on-me-v5` bank. Signal = max(blocking question
   ```sh
   ./bin state <session-id>             # the Jev state of a session
   ./bin classify <session-id> [--apply] # one decision; dry run by default
-  ./bin backfill [--apply]             # every non-archived root session
+  ./bin backfill [--apply]             # every non-archived label root
   ```
 
 ## Evaluation

@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -246,6 +247,14 @@ func (c *Classifier) Judge(ctx context.Context, view SessionView) (typeProbs map
 func (c *Classifier) Run(ctx context.Context, sessionID string, apply bool) (Classification, error) {
 	start := time.Now()
 	out := Classification{SessionID: sessionID, Action: "none"}
+	// A child session shares the labels of its root. Skip it before Jev runs.
+	if _, err := c.cz.Labels(ctx, sessionID); err != nil {
+		if errors.Is(err, errNotLabelRoot) {
+			out.Action = "not_label_root"
+			return out, nil
+		}
+		return out, err
+	}
 	view, err := LoadSessionView(ctx, c.cz, sessionID)
 	if err != nil {
 		if err == errNoFinalReply {

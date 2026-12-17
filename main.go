@@ -78,7 +78,8 @@ func runHook(stdin io.Reader) int {
 	if err := json.Unmarshal(raw, &p); err != nil || p.SessionID == "" {
 		return 0
 	}
-	if p.ParentSessionID != "" || p.SessionType != "user" {
+	// Forks have a parent but own their labels. Run checks the label root.
+	if p.SessionType != "user" {
 		return 0
 	}
 	compact, err := json.Marshal(p)
