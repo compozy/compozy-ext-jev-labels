@@ -77,6 +77,50 @@ func (c *Compozy) run(ctx context.Context, out any, args ...string) error {
 	return nil
 }
 
+// ProfileName returns the profile name for a profile ID. The --profile flag takes a name,
+// but hook payloads carry the ID. It lists one session per profile, because a session row
+// holds both values, and it keeps the map in profiles.json in the state directory.
+// It returns "" when no profile matches. The CLI then uses the current profile.
+func (c *Compozy) ProfileName(ctx context.Context, id string) string {
+	if id == "" {
+		return ""
+	}
+	cachePath := filepath.Join(stateDir(), "profiles.json")
+	cache := map[string]string{}
+	if raw, err := os.ReadFile(cachePath); err == nil {
+		_ = json.Unmarshal(raw, &cache)
+	}
+	if name, ok := cache[id]; ok {
+		return name
+	}
+	var profiles []struct {
+		Name string `json:"name"`
+	}
+	saved := c.profile
+	c.profile = ""
+	defer func() { c.profile = saved }()
+	if err := c.run(ctx, &profiles, "profile", "list"); err != nil {
+		return ""
+	}
+	for _, p := range profiles {
+		var page struct {
+			Sessions []struct {
+				ProfileID string `json:"profile_id"`
+			} `json:"sessions"`
+		}
+		c.profile = p.Name
+		if err := c.run(ctx, &page, "session", "list", "--all", "--all-workspaces", "--limit", "1"); err != nil || len(page.Sessions) == 0 {
+			continue
+		}
+		cache[page.Sessions[0].ProfileID] = p.Name
+	}
+	if raw, err := json.Marshal(cache); err == nil {
+		_ = os.MkdirAll(stateDir(), 0o700)
+		_ = os.WriteFile(cachePath, raw, 0o600)
+	}
+	return cache[id]
+}
+
 func (c *Compozy) withProfile(args []string) []string {
 	if c.profile == "" {
 		return args

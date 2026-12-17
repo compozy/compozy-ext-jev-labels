@@ -144,7 +144,7 @@ func runWorker(raw string) int {
 		return 0
 	}
 	if cls.cz.profile == "" {
-		cls.cz.profile = p.ProfileID
+		cls.cz.profile = cls.cz.ProfileName(ctx, p.ProfileID)
 	}
 	cls.hint = SessionMeta{Name: p.SessionName, Workspace: workspaceName(p.Workspace)}
 	var res Classification
