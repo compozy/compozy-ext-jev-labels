@@ -60,7 +60,7 @@ The Jev questions keep the fine kinds, because they score better. The bank maps 
    - Waiting: the main work is open, and the agent watches a running step with a monitor, timer or script, or waits for a reply from another agent. It comes back without the operator.
    - Idle (label Stuck): the main work is open, and nothing runs that brings it back. The operator must nudge the session.
 3. The group is single, so the Compozy UI can group sessions by it. `secondary_threshold` is 0, so no second kind is added. A value above 0 adds a kind whose noul answer reaches it, but only in a multiple group.
-4. Focus goes on when a kind is set and the `focus` answer is at least 0.8. Done and Idle never get Focus.
+4. Focus goes on when a kind is set and the `focus` answer is at least 0.8. A rest option (Done, Waiting, Stuck from `idle`) never gets Focus.
 
 A session that is in a turn has no Status label. The worker sets it when the turn ends.
 
@@ -127,7 +127,7 @@ Held-out detail:
 - Status, any kind: precision 0.86, recall 0.91. The first draft bank had recall 0.78 and an exact set of 0.78.
 - Agent-run: precision 1.00, recall 0.55.
 - Focus: precision 0.75, recall 1.00.
-- Done, Waiting or Idle: a second gold set of 175 sessions where both raters found no kind. Sessions with an empty reply are left out, because code sets Retry for them. Held-out: Done precision 0.96, recall 0.91. Waiting precision 0.82, recall 0.82. Idle has only 3 gold examples, so its score is not stable.
+- Done, Waiting or Idle: a second gold set of 175 sessions where both raters found no kind. Sessions with an empty reply are left out, because code sets Stuck for them. Held-out: Done precision 0.96, recall 0.91. Waiting precision 0.82, recall 0.82. Idle has only 3 gold examples, so its score is not stable.
 - Test and Feedback have few gold examples (3 to 5 each). Their scores are not stable.
 
 One run costs about US$0.00025 (two Jev calls).
