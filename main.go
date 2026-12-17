@@ -29,7 +29,7 @@ import (
 
 const (
 	extensionName  = "jev-labels"
-	version        = "0.1.0"
+	version        = "0.2.0"
 	workerDeadline = 60 * time.Second
 )
 
