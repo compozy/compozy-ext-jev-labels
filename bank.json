@@ -156,7 +156,7 @@
   }
  },
  "needs": {
-  "version": "needs-v3",
+  "version": "needs-v4",
   "group": "Needs me",
   "labels": {
    "approve": "Approve",
@@ -281,13 +281,13 @@
     "instructions": {
      "task": "What is the main thing that `agent_final_reply` waits for from Pedro before the work can continue or close?",
      "target": "Judge `agent_final_reply` only. `last_message_to_agent` is context for what was asked.",
-     "boundaries": "Choose none when the work is complete, when every request is an optional offer ('Se quiser, eu...', 'Quer que eu...?', 'Posso...?') or housekeeping such as archiving the session or deleting backups, or when nothing is asked. When the reply asks for several things, choose the one that the work waits on first. A banner such as 'YOUR ATTENTION IS REQUIRED' lists the asks under it."
+     "boundaries": "Choose none when the work is complete and nothing is left for Pedro to judge: a merged or published result, an answer, a research report, a fix that the agent verified, a server that runs, a cleanup, or a post that went out. Choose none also when every request is an optional offer ('Se quiser, eu...', 'Quer que eu...?', 'Posso...?') or housekeeping such as archiving the session or deleting backups. Feedback without a question applies only when all three are true: (1) Pedro wrote `last_message_to_agent` himself, not a brief, a dispatcher or a swarm; (2) it asks to create or change something that Pedro judges by eye or taste: the look or text of a UI, a prototype, a design, copy, a script, a video or a spec; (3) the reply delivers that result for him to see, such as a gallery, a preview link or captures. When the reply asks for several things, choose the one that the work waits on first. A banner such as 'YOUR ATTENTION IS REQUIRED' lists the asks under it."
     },
     "criteria": {
-     "none": "Nothing blocks the work on Pedro.",
+     "none": "Nothing waits on Pedro: the work is complete and has nothing for him to judge, or every request is optional.",
      "approve": "A ready thing waits for Pedro's yes: a merge, a release, a plan, a send, a delete or a publish.",
      "decide": "Pedro must choose between options or answer the agent's questions.",
-     "feedback": "Pedro must give an opinion on a draft: a prototype, a design, a script, copy or a video.",
+     "feedback": "Pedro must judge a draft or a change by eye or taste: a prototype, a UI, a design, a script, copy, a video or a spec. Either the reply asks for his opinion, or it delivers a change of this kind that he asked for, with a gallery, preview or captures.",
      "manual": "Pedro must do a step by hand: a login, OTP or 2FA, a payment, a restart, an upload, a recording or a message to a person.",
      "provide": "Pedro must give an input that the agent lacks: a file, a secret key, an access grant, a fact or a link.",
      "test": "Pedro must run or open the result and tell the agent if it works.",
