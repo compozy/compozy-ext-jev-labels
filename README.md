@@ -7,7 +7,7 @@ A CompozyOS extension. Jev (TypeSafe, through OpenRouter) reads each root sessio
 | Type | single | Spec, Design, Feature, Fix, Polish, Ship, Setup, Review, Research, Strategy, Content, Marketing, Admin | What kind of work is the goal of the session? |
 | Business | single | Proto, Courses, Audience, Reload, Compozy, Worqio, AdvOS, Clients, Workbench, Personal | Which business is the work for? |
 | Money | single | Direct, Indirect, None | Does the work bring money now, later, or not at all? |
-| Needs me | multiple | Approve, Decide, Feedback, Manual, Provide, Test, Retry | What does the last reply wait for from the operator? |
+| Needs me | single | Approve, Decide, Feedback, Manual, Provide, Test, Retry | What does the last reply wait for first from the operator? |
 | Flags | multiple | Agent-run, Focus | Does an agent drive the session? Does the ask need more than 5 minutes of thought? |
 
 The bank in `bank.json` holds the questions, the label names and the thresholds. The business list fits one operator. Change it for another operator. Keep client names and revenue facts in a private bank and set `bank_file` (see Setup). The worker checks the bank when it loads it and stops on a label with no question option.
@@ -44,7 +44,7 @@ Jev judges the goal of the whole session, not its current phase. Publishing, rel
 ### Needs me
 
 1. The choice question `kind` picks the main thing that the reply waits for. The option `none` means that nothing blocks the work.
-2. A noul question per kind adds a second kind when its answer is at least `secondary_threshold` (0.95).
+2. The group is single, so the Compozy UI can group sessions by it. `secondary_threshold` is 0, so no second kind is added. A value above 0 adds a kind whose noul answer reaches it, but only in a multiple group.
 3. Focus goes on when a kind is set and the `focus` answer is at least 0.8.
 
 An optional offer such as "Se quiser, eu..." gets no label. Housekeeping such as archiving the session gets no label.

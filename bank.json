@@ -156,7 +156,7 @@
   }
  },
  "needs": {
-  "version": "needs-v2",
+  "version": "needs-v3",
   "group": "Needs me",
   "labels": {
    "approve": "Approve",
@@ -312,6 +312,6 @@
    "threshold": 0.8
   },
   "kind_question": "kind",
-  "secondary_threshold": 0.95
+  "secondary_threshold": 0
  }
 }
