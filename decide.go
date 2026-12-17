@@ -513,8 +513,7 @@ func (c *Classifier) Run(ctx context.Context, sessionID string, apply bool) (Cla
 	view, err := LoadSessionView(ctx, c.cz, sessionID, c.hint)
 	if err != nil {
 		if err == errNoFinalReply {
-			out.Action = "no_final_reply"
-			return out, nil
+			return c.retryEmptyReply(ctx, sessionID, view, apply)
 		}
 		return out, err
 	}
@@ -688,6 +687,46 @@ func (c *Classifier) planNeeds(p *plan, cat Catalog, cur []string, kinds []strin
 			p.errors = append(p.errors, "focus: label "+r.Focus.Label+" is missing from the "+r.Focus.Group+" group")
 		}
 	}
+}
+
+// emptyReplyKind is the Status kind for a stopped turn with no final reply.
+const emptyReplyKind = "retry"
+
+// retryEmptyReply handles a session with no final reply. A session that runs or has
+// queued input is skipped. A session with no request is skipped too, because an
+// always-on agent only posts reports. A stopped session with a request ended its turn
+// on an error, a stop or an interruption, so it gets the Retry status with no Jev call.
+func (c *Classifier) retryEmptyReply(ctx context.Context, sessionID string, view SessionView, apply bool) (Classification, error) {
+	out := Classification{SessionID: sessionID, Action: "no_final_reply"}
+	if _, ok := c.bank.Needs.Labels[emptyReplyKind]; !ok || view.LastToAgent == "" {
+		return out, nil
+	}
+	busy, err := c.cz.Busy(ctx, sessionID)
+	if err != nil || busy {
+		return out, err
+	}
+	cur, err := c.cz.Labels(ctx, sessionID)
+	if err != nil {
+		return out, err
+	}
+	cat, err := c.cz.Catalog(ctx)
+	if err != nil {
+		return out, err
+	}
+	var p plan
+	c.planNeeds(&p, cat, cur.LabelIDs, []string{emptyReplyKind}, "", false)
+	out.Action, out.Changes = "empty_reply_retry", p.changes
+	if len(p.add)+len(p.remove) == 0 {
+		return out, nil
+	}
+	if !apply {
+		out.Action = "dry_run"
+		return out, nil
+	}
+	if err := c.cz.UpdateLabels(ctx, sessionID, cur, p.add, p.remove); err != nil {
+		return out, err
+	}
+	return out, nil
 }
 
 // ClearNeeds removes the Status and Focus labels. It runs when Pedro starts a new turn,

@@ -385,6 +385,20 @@ func (c *Compozy) SessionMeta(ctx context.Context, sessionID string) (SessionMet
 	return SessionMeta{}, nil
 }
 
+// Busy reports whether the session runs a prompt now or has queued input.
+func (c *Compozy) Busy(ctx context.Context, sessionID string) (bool, error) {
+	var st struct {
+		ActivePrompt bool `json:"active_prompt"`
+		Queue        struct {
+			Entries int `json:"entries"`
+		} `json:"queue"`
+	}
+	if err := c.run(ctx, &st, "session", "status", sessionID); err != nil {
+		return false, err
+	}
+	return st.ActivePrompt || st.Queue.Entries > 0, nil
+}
+
 // LiveRoot is one non-archived root session.
 type LiveRoot struct {
 	ID   string

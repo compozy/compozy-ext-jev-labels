@@ -156,7 +156,7 @@
   }
  },
  "needs": {
-  "version": "needs-v5b",
+  "version": "needs-v6b",
   "group": "Status",
   "labels": {
    "approve": "Approve",
@@ -297,13 +297,14 @@
    "rest": {
     "type": "choice",
     "instructions": {
-     "task": "Is the work that Pedro asked for in this session complete, or is it still open?",
+     "task": "Is the work that Pedro asked for in this session complete? When it is open, will something that runs now bring it back without Pedro?",
      "target": "Compare the latest reply of the agent with what Pedro asked for. Judge the main work of the session, not only the last small request.",
-     "boundaries": "Choose done when the main result is merged, deployed, published, sent, answered, written or verified, even when the agent offers optional extra work ('Se quiser, eu...', 'Quer que eu...?'). Choose idle when the main work is still open: the agent waits for CI, a monitor, another session, a subagent or a scheduled run; the work stopped halfway; the agent says what it will do next but has not done it; or a conversation or exploration has no closed result yet. A review that gives its verdict is done, also when the verdict asks for changes. An answer or an explanation to a question that Pedro asked is done."
+     "boundaries": "Choose done when the main result is merged, deployed, published, sent, answered, written or verified, and the agent watches nothing more. Optional extra work ('Se quiser, eu...', 'Quer que eu...?') does not change this. A review that gives its verdict is done, also when the verdict asks for changes. An answer or an explanation to a question that Pedro asked is done. Choose waiting when the agent still watches a step of the work: CI, a deploy, an acceptance run, a publish, a monitor, a timer or a script that it started, another session or agent that owns the next step, or a scheduled run. A merged PR is waiting while the agent still watches CI, the deploy or the acceptance. Waiting needs a watch by the agent or a reply that it waits for from another agent. A deploy, a release or a send that runs on its own after a merge or a schedule, and that the agent does not watch, is done. Choose idle when the work is open and nothing runs that will bring it back: the work stopped halfway, open items have no owner, a step failed and the agent did not retry it, or the agent says what it will do next but armed nothing."
     },
     "criteria": {
-     "done": "The main work is complete. Nothing is left to do except optional extras.",
-     "idle": "The main work is still open, but nothing waits on Pedro now."
+     "done": "The main work is complete and the agent watches nothing more. Only optional extras are left.",
+     "waiting": "The main work is open, and the agent watches a running step (CI, deploy, acceptance) with a monitor, timer or script, or waits for a reply from another agent. It will come back without Pedro.",
+     "idle": "The main work is open, and nothing runs that will bring it back. Pedro must nudge the session."
     }
    }
   },
@@ -328,6 +329,7 @@
   "rest_question": "rest",
   "rest": {
    "done": "Done",
+   "waiting": "Waiting",
    "idle": "Idle"
   }
  }
